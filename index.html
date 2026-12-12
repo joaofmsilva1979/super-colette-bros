@@ -706,7 +706,7 @@ function logo(x, y) {
 function ecranTitre(dt) {
   tTitre += dt;
   ciel(); dessinerCouche(NUAGES, 0.08, tTitre * 30); dessinerCouche(LOINTAIN, 0.2, tTitre * 60); dessinerCouche(MILIEU, 0.5, tTitre * 60);
-  ctx.fillStyle = '#d8b35a'; ctx.fillRect(0, 600, W, 120); for (let x = 0; x < W; x += TILE) ctx.drawImage(TUILES[T.SOL], x - (tTitre * 160 % TILE), 600, TILE, TILE);
+  ctx.fillStyle = '#d8b35a'; ctx.fillRect(0, 600, W, 120); for (let x = 0; x < W + TILE; x += TILE) ctx.drawImage(TUILES[T.SOL], x - (tTitre * 160 % TILE), 600, TILE, TILE);
   const cx = W * 0.6;
   logo(cx, 210);
   rondRect(ctx, cx - 250, 330, 500, 46, 23); ctx.fillStyle = JAUNE; ctx.fill(); trace(ctx, 3);
