@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<title>Robot de test — Super Colette Bros.</title>
+<style>body { font: 16px system-ui, sans-serif; margin: 20px; } iframe { width: 640px; height: 360px; border: 0; } pre { background: #f4f1ea; padding: 12px; }</style>
+</head>
+<body>
+<h1>Robot de test</h1>
+<p>Le robot traverse Metz avec la vraie physique du jeu (pas fixe de 1/120 s) : il marche vers la droite et saute devant un trou, un obstacle ou un ennemi. <code>?n=30</code> pour le nombre de graines.</p>
+<pre id="sortie">en cours…</pre>
+<iframe id="jeu" src="../index.html"></iframe>
+<script>
+// Le robot s'exécute dans la page du jeu (même origine) pour utiliser exactement son code
+const BOT = `(function (n) {
+  function partie(graine) {
+    history.replaceState(null, '', '?graine=' + graine);
+    nouvellePartie(); etat = 'jeu';
+    const c = jeu.c, L = jeu.L; let pas = 0, chutes = 0, touches = 0;
+    clavier.droite = true; clavier.saut = true;
+    while (etat === 'jeu' && pas < 120 * 180) {
+      if (c.sol) {
+        const avant = c.x + c.w / 2, rPieds = Math.floor((c.y - 1) / 64), rSol = Math.floor(c.y / 64);
+        let sauter = !G.solide(L, Math.floor((avant + 8) / 64), rSol);
+        for (let x = avant + 1; x < avant + 40; x += 8) { const k = Math.floor(x / 64); if (G.solide(L, k, rPieds) || G.solide(L, k, rPieds - 1)) sauter = true; }
+        if (jeu.ennemis.some(e => !e.mort && e.x > c.x && e.x - c.x < 170 && Math.abs(e.y - c.y) < 40)) sauter = true;
+        if (sauter) sautAppui = true;
+      }
+      const v = jeu.vies, basAvant = c.y; maj(1 / 120); pas++;
+      if (jeu.vies < v || etat === 'gameover') { if (basAvant > 720) chutes++; else touches++; }
+    }
+    clavier.droite = false; clavier.saut = false;
+    return { graine, etat, secondes: Math.round(pas / 120), chutes, touches };
+  }
+  const res = []; for (let g = 1; g <= n; g++) res.push(partie(g));
+  etat = 'titre';
+  try { localStorage.removeItem('scb-records'); records = []; } catch (e) {}
+  return res;
+})`;
+const n = Number(new URLSearchParams(location.search).get('n') || 30);
+document.getElementById('jeu').addEventListener('load', () => {
+  const w = document.getElementById('jeu').contentWindow;
+  setTimeout(() => {
+    const res = w.eval(BOT)(n);
+    const gagnees = res.filter(r => r.etat === 'victoire').length;
+    const chutes = res.reduce((a, r) => a + r.chutes, 0), touches = res.reduce((a, r) => a + r.touches, 0);
+    document.getElementById('sortie').textContent =
+      `${gagnees}/${n} victoires · ${chutes} chute(s) dans un trou · ${touches} contact(s) avec un ennemi\n\n` +
+      res.map(r => `graine ${r.graine} : ${r.etat}, ${r.secondes} s, chutes ${r.chutes}, ennemis ${r.touches}`).join('\n');
+    document.title = `ROBOT ${gagnees}/${n}`;
+  }, 800);
+});
+</script>
+</body>
+</html>
