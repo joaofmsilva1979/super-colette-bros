@@ -58,7 +58,7 @@ function redimensionner() {
   offX = (vw - W * ech) / 2; offY = (vh - H * ech) / 2;
   canvas.style.left = offX + 'px'; canvas.style.top = offY + 'px';
   ctx.setTransform(ech * dpr, 0, 0, ech * dpr, 0, 0);
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   const st = getComputedStyle(document.getElementById('safe'));
   SAFE_L = (parseFloat(st.paddingLeft) || 0) / ech; SAFE_R = (parseFloat(st.paddingRight) || 0) / ech;
 }
@@ -70,10 +70,10 @@ const IMG = {};
 ['marche_01', 'marche_02', 'marche_03', 'marche_04', 'marche_05', 'marche_06',
  'saut_01', 'saut_02', 'saut_03', 'saut_04', 'saut_05', 'face_01', 'profil_01',
  'perte_01', 'victoire_01', 'idle_01', 'bonus_01'].forEach(n => {
-  const i = new Image(); i.src = `assets/colette_px/colette_${n}.png`; IMG[n] = i;
+  const i = new Image(); i.src = `assets/colette/colette_${n}.png`; IMG[n] = i;
 });
 const pret = i => i && i.complete && i.naturalWidth > 0;
-const ECH_COLETTE = 4; // images déjà réduites : 1 pixel = 4
+const ECH_COLETTE = 0.75;
 
 // ---------- Sauvegarde locale ----------
 const STOCK = {
@@ -116,12 +116,24 @@ function toile(w, h, dessin, rx = 2) {
 }
 
 // ---------- Pixel art : tuiles 16×16 et fond peint, affichés ×4 sans lissage ----------
-const PX = 4;
+const PX = 4;   // grain des tuiles
+const PXO = 2;  // grain des objets et ennemis : plus fin, pour rester au niveau de détail du fond peint
+// Agrandit une petite image en gros pixels une fois pour toutes : le dessin à l'écran se fait ensuite
+// à taille réelle, net même si le navigateur lisse les images.
+function agrandir(src, k, sx = 0, sy = 0, sw = src.width, sh = src.height) {
+  const c = document.createElement('canvas'); c.width = sw * k; c.height = sh * k;
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(src, sx, sy, sw, sh, 0, 0, sw * k, sh * k); return c;
+}
 function charger(src) { const i = new Image(); i.src = src; return i; }
 const ATLAS = charger('assets/metz/tuiles.png');
 const FOND = charger('assets/metz/fond.webp');
 let FOND_MIROIR = null;
-function tuile(t, x, y) { if (pret(ATLAS)) ctx.drawImage(ATLAS, t * 16, 0, 16, 16, x, y, TILE, TILE); }
+let ATLAS_X4 = null;
+function tuile(t, x, y) {
+  if (!pret(ATLAS)) return;
+  if (!ATLAS_X4) ATLAS_X4 = agrandir(ATLAS, PX);
+  ctx.drawImage(ATLAS_X4, t * TILE, 0, TILE, TILE, Math.round(x), Math.round(y), TILE, TILE);
+}
 // Le fond alterne endroit / miroir : le raccord gauche-droite tombe toujours juste
 function dessinerFond(decal) {
   if (!pret(FOND)) { ctx.fillStyle = '#4aa3e6'; ctx.fillRect(0, 0, W, H); return; }
@@ -136,9 +148,9 @@ const CACHE_PX = new Map();
 function pixelise(cle, w, h, ox, oy, dessin) {
   let s = CACHE_PX.get(cle);
   if (!s) {
-    const lw = Math.ceil(w / PX), lh = Math.ceil(h / PX);
+    const lw = Math.ceil(w / PXO), lh = Math.ceil(h / PXO);
     const c = document.createElement('canvas'); c.width = lw; c.height = lh;
-    const g = c.getContext('2d'); g.scale(1 / PX, 1 / PX); g.translate(ox, oy); dessin(g);
+    const g = c.getContext('2d'); g.scale(1 / PXO, 1 / PXO); g.translate(ox, oy); dessin(g);
     const im = g.getImageData(0, 0, lw, lh), d = im.data, plein = new Uint8Array(lw * lh);
     for (let i = 0; i < lw * lh; i++) { plein[i] = d[i * 4 + 3] > 110 ? 1 : 0; d[i * 4 + 3] = plein[i] ? 255 : 0; }
     for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
@@ -148,11 +160,11 @@ function pixelise(cle, w, h, ox, oy, dessin) {
       }
     }
     g.putImageData(im, 0, 0);
-    s = { c, ox, oy }; CACHE_PX.set(cle, s);
+    s = { c: agrandir(c, PXO), ox, oy }; CACHE_PX.set(cle, s);
   }
   return s;
 }
-function poser(s, x, y) { ctx.drawImage(s.c, Math.round((x - s.ox) / PX) * PX, Math.round((y - s.oy) / PX) * PX, s.c.width * PX, s.c.height * PX); }
+function poser(s, x, y) { ctx.drawImage(s.c, Math.round((x - s.ox) / PXO) * PXO, Math.round((y - s.oy) / PXO) * PXO); }
 
 // ---------- Objets, ennemis et décor du parcours ----------
 function bouteille(g, x, y, s, corps, etiquette) {
@@ -165,7 +177,7 @@ function bouteille(g, x, y, s, corps, etiquette) {
   g.restore();
 }
 function dessinerObjet(sorte, x, y, t) {
-  const bob = Math.round(Math.sin(t * 4 + x * 0.05)) * PX;
+  const bob = Math.round(Math.sin(t * 4 + x * 0.05) * 2) * PXO;
   if (sorte === 'doree') { ctx.save(); ctx.shadowColor = '#fff3a0'; ctx.shadowBlur = 18; }
   poser(pixelise('o:' + sorte, 64, 96, 32, 48, g => spriteObjet(g, sorte)), x, y + bob);
   if (sorte === 'doree') ctx.restore();
@@ -199,10 +211,10 @@ function yeuxFache(g, x, y) {
 function dessinerEnnemi(e, x, y, t) {
   const f = Math.floor(t * 8) % 2;
   const s = pixelise('e:' + e.sorte + f, 64, 112, 32, 104, g => spriteEnnemi(g, e.sorte, f ? 5 : -5));
-  ctx.save(); ctx.translate(Math.round(x / PX) * PX, Math.round(y / PX) * PX);
+  ctx.save(); ctx.translate(Math.round(x / PXO) * PXO, Math.round(y / PXO) * PXO);
   if (e.ecrase > 0) ctx.scale(1.3, 0.35);
   if (e.dir > 0) ctx.scale(-1, 1);
-  ctx.drawImage(s.c, -s.ox, -s.oy, s.c.width * PX, s.c.height * PX); ctx.restore();
+  ctx.drawImage(s.c, -s.ox, -s.oy); ctx.restore();
 }
 function spriteEnnemi(g, sorte, pas) {
   if (sorte === 'eau') {
@@ -536,8 +548,8 @@ function frameColette(c) {
 function dessinerColette(nom, x, y, dir, ech = ECH_COLETTE, alpha = 1) {
   const i = IMG[nom]; if (!pret(i)) return;
   const w = i.naturalWidth * ech, h = i.naturalHeight * ech;
-  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(Math.round(x / PX) * PX, Math.round(y / PX) * PX); if (dir < 0) ctx.scale(-1, 1);
-  ctx.drawImage(i, -Math.round(w / 2 / PX) * PX, -h, w, h); ctx.restore();
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(Math.round(x), Math.round(y)); if (dir < 0) ctx.scale(-1, 1);
+  ctx.drawImage(i, -w / 2, -h, w, h); ctx.restore();
 }
 function bulle(texte, x, y) {
   ctx.font = `800 24px ${FONT}`;
@@ -594,7 +606,7 @@ function dessinerMonde() {
   if (etat === 'gameover') dessinerColette('perte_01', c.x, c.y, 1);
   else if (!clignote) dessinerColette(frameColette(c), c.x, c.y, c.dir);
   if (J.doree > 0) ctx.restore();
-  for (const p of J.particules) { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.fillStyle = p.coul; ctx.fillRect(Math.round(p.x / PX) * PX - 4, Math.round(p.y / PX) * PX - 4, 8, 8); }
+  for (const p of J.particules) { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.fillStyle = p.coul; ctx.fillRect(Math.round(p.x / PXO) * PXO - 4, Math.round(p.y / PXO) * PXO - 4, 8, 8); }
   ctx.globalAlpha = 1;
   ctx.restore();
   // la bulle se dessine en coordonnées écran pour rester entière près des bords
@@ -636,7 +648,7 @@ function ecranTitre(dt) {
   logo(cx, 210);
   rondRect(ctx, cx - 250, 330, 500, 46, 23); ctx.fillStyle = JAUNE; ctx.fill(); trace(ctx, 3);
   ctx.fillStyle = INK; ctx.font = `800 24px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('À la recherche de la Suze perdue', cx, 354);
-  dessinerColette('face_01', W * 0.2 + SAFE_L, 576, 1, PX);
+  dessinerColette('face_01', W * 0.2 + SAFE_L, 576, 1, 0.95);
   if (Math.floor(tTitre * 2) % 2 === 0) texteContour('Touche l\'écran pour jouer', cx, 450, 34, IVOIRE, 8);
   if (records.length) {
     texteContour('Meilleurs scores', cx, 520, 22, JAUNE, 6);
@@ -648,13 +660,13 @@ function ecranTitre(dt) {
 function ecranFin() {
   voile(0.6);
   if (etat === 'victoire') {
-    dessinerColette('victoire_01', W / 2 - 300, 560, 1, 2 * PX);
+    dessinerColette('victoire_01', W / 2 - 300, 560, 1, 1.5);
     texteContour('Millésime exceptionnel !', W / 2 + 120, 170, 54, JAUNE, 10);
     texteContour('Colette a traversé Metz', W / 2 + 120, 245, 30, IVOIRE, 7);
     texteContour('Score : ' + jeu.score + '   ·   Suze : ' + jeu.bouteilles, W / 2 + 120, 320, 34, IVOIRE, 8);
     texteContour('Prochain arrêt : Paris… bientôt', W / 2 + 120, 395, 28, IVOIRE, 7);
   } else {
-    dessinerColette('perte_01', W / 2 - 300, 520, 1, 2 * PX);
+    dessinerColette('perte_01', W / 2 - 300, 520, 1, 1.5);
     texteContour('L\'apéro est terminé.', W / 2 + 120, 200, 56, JAUNE, 10);
     texteContour('Enfin, théoriquement.', W / 2 + 120, 270, 36, IVOIRE, 8);
     texteContour('Score : ' + jeu.score, W / 2 + 120, 350, 34, IVOIRE, 8);
