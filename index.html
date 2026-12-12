@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Super Colette Bros.</title>
+<meta name="theme-color" content="#ffb907">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Colette">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2a1a1f; }
+  canvas { position: fixed; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #safe { position: fixed; visibility: hidden; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  #tourne {
+    display: none; position: fixed; inset: 0; z-index: 2;
+    background: #ffb907; color: #2a1a1f; text-align: center;
+    font: 800 24px system-ui, -apple-system, sans-serif;
+    flex-direction: column; align-items: center; justify-content: center; gap: 24px;
+    padding: 24px; box-sizing: border-box;
+  }
+  #tourne .tel {
+    width: 70px; height: 120px; border: 6px solid #2a1a1f; border-radius: 16px;
+    animation: tourne 2s ease-in-out infinite;
+  }
+  @keyframes tourne { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+  @media (orientation: portrait) and (max-width: 900px) { #tourne { display: flex; } }
+</style>
+</head>
+<body>
+<canvas id="jeu" role="img" aria-label="Jeu : Colette traverse Metz à la recherche de sa Suze"></canvas>
+<div id="safe"></div>
+<div id="tourne"><div class="tel"></div>Tourne ton téléphone<br>pour jouer avec Colette</div>
+<script src="gen.js"></script>
+<script>
+'use strict';
+const G = globalThis.SCBGen;
+const { T, TILE, ROWS } = G;
+const INK = '#2a1a1f', JAUNE = '#ffb907', ORANGE = '#e8641b', IVOIRE = '#fff6e0';
+const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+
+// ---------- Écran : hauteur logique 720, largeur 1280 à 1600 selon le téléphone ----------
+const H = 720, W_MIN = 1280, W_MAX = 1600;
+let W = W_MIN, ech = 1, offX = 0, offY = 0, SAFE_L = 0, SAFE_R = 0;
+const canvas = document.getElementById('jeu');
+const ctx = canvas.getContext('2d');
+function redimensionner() {
+  const vw = innerWidth, vh = innerHeight;
+  W = Math.round(Math.min(W_MAX, Math.max(W_MIN, H * vw / vh)));
+  ech = Math.min(vw / W, vh / H);
+  const dpr = Math.min(devicePixelRatio || 1, 2.5);
+  canvas.width = Math.round(W * ech * dpr); canvas.height = Math.round(H * ech * dpr);
+  canvas.style.width = W * ech + 'px'; canvas.style.height = H * ech + 'px';
+  offX = (vw - W * ech) / 2; offY = (vh - H * ech) / 2;
+  canvas.style.left = offX + 'px'; canvas.style.top = offY + 'px';
+  ctx.setTransform(ech * dpr, 0, 0, ech * dpr, 0, 0);
+  ctx.imageSmoothingQuality = 'high';
+  const st = getComputedStyle(document.getElementById('safe'));
+  SAFE_L = (parseFloat(st.paddingLeft) || 0) / ech; SAFE_R = (parseFloat(st.paddingRight) || 0) / ech;
+}
+addEventListener('resize', redimensionner);
+redimensionner();
+
+// ---------- Images de Colette (découpées dans la planche validée) ----------
+const IMG = {};
+['marche_01', 'marche_02', 'marche_03', 'marche_04', 'marche_05', 'marche_06',
+ 'saut_01', 'saut_02', 'saut_03', 'saut_04', 'saut_05', 'face_01', 'profil_01',
+ 'perte_01', 'victoire_01', 'idle_01', 'bonus_01'].forEach(n => {
+  const i = new Image(); i.src = `assets/colette/colette_${n}.png`; IMG[n] = i;
+});
+const pret = i => i && i.complete && i.naturalWidth > 0;
+const ECH_COLETTE = 0.75;
+
+// ---------- Sauvegarde locale ----------
+const STOCK = {
+  lire(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  ecrire(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* mode privé : on joue sans sauvegarde */ } },
+};
+let records = STOCK.lire('scb-records', []);
+let muet = STOCK.lire('scb-muet', false);
+
+// ---------- Sons synthétisés (originaux) ----------
+let AC = null;
+function audio() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } } if (AC && AC.state === 'suspended') AC.resume(); }
+function note(f0, f1, duree, type = 'square', vol = 0.12, depart = 0) {
+  if (muet || !AC) return;
+  const t = AC.currentTime + depart, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + duree);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + duree);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + duree + 0.02);
+}
+const SON = {
+  saut: () => note(330, 660, 0.16, 'square', 0.07),
+  glacon: () => note(1400, 1800, 0.08, 'triangle', 0.12),
+  verre: () => { note(880, 880, 0.07, 'triangle', 0.12); note(1320, 1320, 0.1, 'triangle', 0.12, 0.07); },
+  suze: () => { [523, 659, 784, 1047].forEach((f, i) => note(f, f, 0.12, 'square', 0.07, i * 0.07)); },
+  bloc: () => note(160, 90, 0.09, 'square', 0.12),
+  ecrase: () => note(300, 60, 0.18, 'sawtooth', 0.1),
+  aie: () => note(500, 120, 0.35, 'sawtooth', 0.1),
+  vie: () => { [660, 880, 1100].forEach((f, i) => note(f, f, 0.1, 'triangle', 0.12, i * 0.08)); },
+  tonic: () => { [784, 988, 1175, 1568].forEach((f, i) => note(f, f, 0.14, 'triangle', 0.13, i * 0.09)); },
+  victoire: () => { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => note(f, f, 0.18, 'square', 0.07, i * 0.13)); },
+  passage: () => { note(700, 1400, 0.25, 'triangle', 0.12); },
+};
+
+// ---------- Dessin cartoon : contour sombre, aplats ----------
+function trace(g, larg = 3) { g.lineWidth = larg; g.strokeStyle = INK; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke(); }
+function rondRect(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+function toile(w, h, dessin, rx = 2) {
+  const c = document.createElement('canvas'); c.width = w * rx; c.height = h * rx;
+  const g = c.getContext('2d'); g.scale(rx, rx); dessin(g); return c;
+}
+
+// Tuiles (pierre de Jaumont pour Metz : un calcaire jaune ocre)
+const TUILES = {};
+TUILES[T.SOL] = toile(TILE, TILE, g => {
+  g.fillStyle = '#d8b35a'; g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = '#a57d2e'; g.lineWidth = 2;
+  for (const [x, y, w, h] of [[2, 18, 28, 20], [32, 18, 30, 20], [-14, 40, 30, 22], [18, 40, 28, 22], [48, 40, 30, 22]]) { g.strokeRect(x, y, w, h); }
+  g.fillStyle = '#69b23c'; g.beginPath(); g.moveTo(0, 0); g.lineTo(64, 0); g.lineTo(64, 13);
+  for (let x = 64; x >= 0; x -= 8) g.lineTo(x, 13 + (x / 8 % 2 ? 5 : 0));
+  g.closePath(); g.fill();
+  g.fillStyle = '#8fd05a'; g.fillRect(0, 2, 64, 4);
+  g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 1.5); g.lineTo(64, 1.5); g.stroke();
+});
+TUILES[T.TERRE] = toile(TILE, TILE, g => {
+  g.fillStyle = '#c99d47'; g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = '#9a7128'; g.lineWidth = 2;
+  for (const [x, y, w, h] of [[2, 2, 28, 28], [32, 2, 30, 28], [-14, 32, 30, 30], [18, 32, 28, 30], [48, 32, 30, 30]]) g.strokeRect(x, y, w, h);
+});
+TUILES[T.BRIQUE] = toile(TILE, TILE, g => {
+  g.fillStyle = '#c8553d'; rondRect(g, 1.5, 1.5, 61, 61, 4); g.fill();
+  g.strokeStyle = '#7a2e22'; g.lineWidth = 3;
+  g.beginPath();
+  for (const y of [16, 32, 48]) { g.moveTo(2, y); g.lineTo(62, y); }
+  for (const [x, y] of [[32, 2], [16, 16], [48, 16], [32, 32], [16, 48], [48, 48]]) { g.moveTo(x, y); g.lineTo(x, y + 14); }
+  g.stroke();
+  rondRect(g, 1.5, 1.5, 61, 61, 4); trace(g, 3);
+});
+// Bloc capsule Suze : les deux tons du logo (orange en haut, jaune en bas) et une fleur de gentiane
+function fleur(g, x, y, r, coul) {
+  g.fillStyle = coul;
+  for (let k = 0; k < 5; k++) { const a = k * Math.PI * 2 / 5 - Math.PI / 2; g.beginPath(); g.ellipse(x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.55, r * 0.5, r * 0.28, a, 0, Math.PI * 2); g.fill(); g.lineWidth = 1.5; g.strokeStyle = INK; g.stroke(); }
+  g.fillStyle = ORANGE; g.beginPath(); g.arc(x, y, r * 0.22, 0, Math.PI * 2); g.fill(); g.stroke();
+}
+TUILES[T.CAPSULE] = toile(TILE, TILE, g => {
+  rondRect(g, 2, 2, 60, 60, 8); g.save(); g.clip();
+  g.fillStyle = JAUNE; g.fillRect(0, 0, 64, 64); g.fillStyle = ORANGE; g.fillRect(0, 0, 64, 30);
+  g.restore();
+  g.fillStyle = IVOIRE; g.beginPath(); g.arc(32, 32, 17, 0, Math.PI * 2); g.fill(); trace(g, 2.5);
+  fleur(g, 32, 32, 14, '#ffd84a');
+  g.fillStyle = INK; for (const [x, y] of [[9, 9], [55, 9], [9, 55], [55, 55]]) { g.beginPath(); g.arc(x, y, 2.5, 0, Math.PI * 2); g.fill(); }
+  rondRect(g, 2, 2, 60, 60, 8); trace(g, 3.5);
+});
+TUILES[T.CAPSULE_VIDE] = toile(TILE, TILE, g => {
+  g.fillStyle = '#b08d57'; rondRect(g, 2, 2, 60, 60, 8); g.fill();
+  g.fillStyle = '#8c6c3c'; for (const [x, y] of [[9, 9], [55, 9], [9, 55], [55, 55]]) { g.beginPath(); g.arc(x, y, 2.5, 0, Math.PI * 2); g.fill(); }
+  rondRect(g, 2, 2, 60, 60, 8); trace(g, 3.5);
+});
+TUILES[T.TONNEAU] = toile(TILE, TILE, g => {
+  g.beginPath(); g.moveTo(10, 2); g.quadraticCurveTo(2, 32, 10, 62); g.lineTo(54, 62); g.quadraticCurveTo(62, 32, 54, 2); g.closePath();
+  g.fillStyle = '#a5672f'; g.fill();
+  g.strokeStyle = '#7d4a1e'; g.lineWidth = 2; g.beginPath(); for (const x of [22, 32, 42]) { g.moveTo(x, 4); g.lineTo(x, 60); } g.stroke();
+  g.fillStyle = '#5b5b62'; g.fillRect(5, 13, 54, 6); g.fillRect(5, 45, 54, 6);
+  g.beginPath(); g.moveTo(10, 2); g.quadraticCurveTo(2, 32, 10, 62); g.lineTo(54, 62); g.quadraticCurveTo(62, 32, 54, 2); g.closePath(); trace(g, 3);
+});
+TUILES[T.PIERRE] = toile(TILE, TILE, g => {
+  g.fillStyle = '#e2c47c'; rondRect(g, 1.5, 4, 61, 52, 6); g.fill();
+  g.fillStyle = '#c9a65a'; g.fillRect(4, 40, 56, 12);
+  g.strokeStyle = '#a57d2e'; g.lineWidth = 2; g.beginPath(); g.moveTo(32, 6); g.lineTo(32, 54); g.stroke();
+  rondRect(g, 1.5, 4, 61, 52, 6); trace(g, 3);
+});
+
+// ---------- Décor de Metz en couches de parallaxe (raccord gauche/droite sans couture) ----------
+function couche(periode, dessin) {
+  return toile(periode, H, g => { for (const dx of [-periode, 0, periode]) { g.save(); g.translate(dx, 0); dessin(g); g.restore(); } }, 1);
+}
+const NUAGES = couche(3000, g => {
+  for (const [x, y, s] of [[200, 110, 1], [900, 70, 1.3], [1500, 140, 0.9], [2300, 90, 1.15], [2800, 160, 0.8]]) {
+    g.fillStyle = '#fff'; g.beginPath();
+    for (const [a, b, r] of [[0, 0, 36], [40, -18, 44], [86, -4, 38], [120, 8, 28], [-34, 10, 26]]) { g.moveTo(x + a * s + r * s, y + b * s); g.arc(x + a * s, y + b * s, r * s, 0, Math.PI * 2); }
+    g.fill(); trace(g, 3);
+    g.fillStyle = '#fff'; g.fillRect(x - 50 * s, y + 6 * s, 190 * s, 26 * s);
+  }
+});
+function cathedrale(g, x, sol) {
+  // Saint-Étienne : nef très haute, toit de cuivre vert, tour de Mutte et sa flèche
+  g.fillStyle = '#e6c983';
+  g.beginPath(); g.rect(x, sol - 190, 360, 190); g.fill(); trace(g);
+  g.fillStyle = '#6fae96'; g.beginPath(); g.moveTo(x - 6, sol - 190); g.lineTo(x + 40, sol - 250); g.lineTo(x + 320, sol - 250); g.lineTo(x + 366, sol - 190); g.closePath(); g.fill(); trace(g);
+  g.fillStyle = '#e6c983'; g.beginPath(); g.rect(x + 250, sol - 330, 70, 330); g.fill(); trace(g);
+  g.fillStyle = '#6fae96'; g.beginPath(); g.moveTo(x + 246, sol - 330); g.lineTo(x + 285, sol - 430); g.lineTo(x + 324, sol - 330); g.closePath(); g.fill(); trace(g);
+  g.fillStyle = '#e6c983'; for (let k = 0; k < 7; k++) { const px = x + 10 + k * 48; g.beginPath(); g.moveTo(px, sol - 190); g.lineTo(px + 6, sol - 222); g.lineTo(px + 12, sol - 190); g.fill(); trace(g, 2); }
+  g.fillStyle = '#3d4a6b';
+  for (let k = 0; k < 5; k++) { const px = x + 22 + k * 44; g.beginPath(); g.moveTo(px, sol - 30); g.lineTo(px, sol - 140); g.quadraticCurveTo(px + 12, sol - 165, px + 24, sol - 140); g.lineTo(px + 24, sol - 30); g.closePath(); g.fill(); }
+  g.beginPath(); g.arc(x + 285, sol - 250, 20, 0, Math.PI * 2); g.fill(); trace(g, 2);
+  g.beginPath(); g.moveTo(x + 270, sol - 150); g.lineTo(x + 270, sol - 200); g.quadraticCurveTo(x + 285, sol - 220, x + 300, sol - 200); g.lineTo(x + 300, sol - 150); g.closePath(); g.fill();
+}
+const LOINTAIN = couche(2560, g => {
+  g.fillStyle = '#9fcf8a'; g.beginPath(); g.moveTo(0, 470);
+  for (let x = 0; x <= 2560; x += 20) g.lineTo(x, 430 - Math.sin(x / 2560 * Math.PI * 6) * 26 - Math.sin(x / 2560 * Math.PI * 2) * 18);
+  g.lineTo(2560, 720); g.lineTo(0, 720); g.closePath(); g.fill();
+  for (let k = 0; k < 26; k++) {
+    const x = k * 100 + (k % 3) * 17, h = 60 + (k * 37 % 50);
+    g.fillStyle = k % 2 ? '#f0dcae' : '#e9d29a'; g.beginPath(); g.rect(x, 470 - h, 80, h); g.fill(); trace(g, 2);
+    g.fillStyle = '#7f8ea6'; g.beginPath(); g.moveTo(x - 4, 470 - h); g.lineTo(x + 14, 470 - h - 26); g.lineTo(x + 66, 470 - h - 26); g.lineTo(x + 84, 470 - h); g.closePath(); g.fill(); trace(g, 2);
+  }
+  cathedrale(g, 1050, 470);
+});
+function maison(g, x, sol, larg, haut, coul) {
+  g.fillStyle = coul; g.beginPath(); g.rect(x, sol - haut, larg, haut); g.fill(); trace(g);
+  g.fillStyle = '#5f6d82'; g.beginPath(); g.moveTo(x - 6, sol - haut); g.lineTo(x + 18, sol - haut - 40); g.lineTo(x + larg - 18, sol - haut - 40); g.lineTo(x + larg + 6, sol - haut); g.closePath(); g.fill(); trace(g);
+  g.fillStyle = '#b5543a'; g.beginPath(); g.rect(x + larg - 34, sol - haut - 58, 16, 26); g.fill(); trace(g, 2);
+  for (let fy = sol - haut + 22; fy < sol - 40; fy += 52) for (let fx = x + 16; fx < x + larg - 28; fx += 40) {
+    g.fillStyle = '#87b7d9'; g.beginPath(); g.rect(fx, fy, 22, 30); g.fill(); trace(g, 2);
+    g.fillStyle = '#3f7d5a'; g.fillRect(fx - 7, fy, 6, 30); g.fillRect(fx + 23, fy, 6, 30);
+  }
+}
+const MILIEU = couche(2048, g => {
+  // la Moselle et un pont de pierre, devant une rangée de maisons à toits d'ardoise
+  g.fillStyle = '#5aa6d6'; g.fillRect(0, 500, 2048, 220);
+  g.strokeStyle = '#bfe3f7'; g.lineWidth = 3;
+  for (let k = 0; k < 40; k++) { const x = (k * 151) % 2048, y = 520 + (k * 23 % 50); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 26, y); g.stroke(); }
+  const cols = ['#f3e2b8', '#ead08f', '#f6ead0', '#e4c07a', '#efd9a6'];
+  let x = 0, k = 0;
+  while (x < 2048) { const l = 130 + (k * 53 % 60), h = 150 + (k * 41 % 70); if (x < 700 || x > 1240) maison(g, x, 500, l, h, cols[k % 5]); x += l + 18; k++; }
+  g.fillStyle = '#e3cb8e'; g.beginPath(); g.rect(700, 430, 560, 34); g.fill(); trace(g);
+  for (let a = 0; a < 4; a++) {
+    const ax = 720 + a * 136;
+    g.fillStyle = '#e3cb8e'; g.beginPath(); g.moveTo(ax, 464); g.lineTo(ax, 520); g.lineTo(ax + 20, 520); g.quadraticCurveTo(ax + 64, 468, ax + 108, 520); g.lineTo(ax + 128, 520); g.lineTo(ax + 128, 464); g.closePath(); g.fill(); trace(g);
+  }
+  for (const tx of [60, 640, 1300, 1700, 1980]) { g.fillStyle = '#4f9a3a'; g.beginPath(); g.arc(tx, 455, 42, 0, Math.PI * 2); g.arc(tx + 34, 470, 32, 0, Math.PI * 2); g.fill(); trace(g); }
+});
+function dessinerCouche(cv, facteur, camX) {
+  const p = cv.width, o = ((camX * facteur) % p + p) % p;
+  ctx.drawImage(cv, -o, 0); ctx.drawImage(cv, p - o, 0);
+}
+
+// ---------- Objets, ennemis et décor du parcours ----------
+function bouteille(g, x, y, s, corps, etiquette) {
+  g.save(); g.translate(x, y); g.scale(s, s);
+  g.beginPath(); g.moveTo(-5, -34); g.lineTo(5, -34); g.lineTo(5, -20); g.quadraticCurveTo(14, -14, 14, -2); g.lineTo(14, 30); g.quadraticCurveTo(14, 34, 10, 34); g.lineTo(-10, 34); g.quadraticCurveTo(-14, 34, -14, 30); g.lineTo(-14, -2); g.quadraticCurveTo(-14, -14, -5, -20); g.closePath();
+  g.fillStyle = corps; g.fill(); trace(g, 2.5);
+  g.fillStyle = etiquette; g.beginPath(); g.rect(-11, 0, 22, 22); g.fill(); trace(g, 1.5);
+  g.fillStyle = ORANGE; g.font = `900 17px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('S', 0, 12);
+  g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect(-10, -10, 4, 8);
+  g.restore();
+}
+function dessinerObjet(sorte, x, y, t) {
+  const g = ctx; g.save(); g.translate(x, y + Math.sin(t * 4 + x * 0.05) * 4);
+  if (sorte === 'suze') bouteille(g, 0, 0, 0.8, '#9a4a12', IVOIRE);
+  else if (sorte === 'doree') { g.shadowColor = '#fff3a0'; g.shadowBlur = 18; bouteille(g, 0, 0, 0.85, '#ffd23f', '#fff'); }
+  else if (sorte === 'verre') {
+    g.beginPath(); g.moveTo(-14, -18); g.lineTo(14, -18); g.lineTo(11, 18); g.lineTo(-11, 18); g.closePath(); g.fillStyle = 'rgba(220,240,255,.8)'; g.fill();
+    g.beginPath(); g.moveTo(-13, -6); g.lineTo(13, -6); g.lineTo(11, 18); g.lineTo(-11, 18); g.closePath(); g.fillStyle = JAUNE; g.fill();
+    g.fillStyle = '#e9f6ff'; g.fillRect(-6, -12, 10, 10); g.strokeStyle = INK; g.lineWidth = 1.5; g.strokeRect(-6, -12, 10, 10);
+    g.beginPath(); g.moveTo(-14, -18); g.lineTo(14, -18); g.lineTo(11, 18); g.lineTo(-11, 18); g.closePath(); trace(g, 2.5);
+  } else if (sorte === 'glacon') {
+    g.rotate(Math.sin(t * 2 + x) * 0.2); rondRect(g, -13, -13, 26, 26, 6); g.fillStyle = '#c9ecff'; g.fill(); trace(g, 2.5);
+    g.fillStyle = '#fff'; g.fillRect(-7, -8, 6, 6);
+  } else if (sorte === 'citron') {
+    g.beginPath(); g.arc(0, 4, 18, Math.PI, 0); g.closePath(); g.fillStyle = '#fff6a8'; g.fill(); trace(g, 2.5);
+    g.beginPath(); g.arc(0, 4, 13, Math.PI, 0); g.fillStyle = '#ffe14a'; g.fill();
+    g.strokeStyle = '#fff6a8'; g.lineWidth = 2; g.beginPath(); for (let k = 1; k < 4; k++) { const a = Math.PI + k * Math.PI / 4; g.moveTo(0, 4); g.lineTo(Math.cos(a) * 13, 4 + Math.sin(a) * 13); } g.stroke();
+  } else if (sorte === 'cacahuete') {
+    g.rotate(-0.4); g.fillStyle = '#e0b277'; g.beginPath(); g.ellipse(0, -9, 10, 12, 0, 0, Math.PI * 2); g.ellipse(0, 10, 11, 13, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(0, -9, 10, 12, 0, 0, Math.PI * 2); trace(g, 2.5); g.beginPath(); g.ellipse(0, 10, 11, 13, 0, 0, Math.PI * 2); trace(g, 2.5);
+    g.fillStyle = '#e0b277'; g.fillRect(-7, -2, 14, 6);
+  }
+  g.restore();
+}
+function yeuxFache(g, x, y) {
+  g.fillStyle = '#fff'; for (const dx of [-7, 7]) { g.beginPath(); g.arc(x + dx, y, 5.5, 0, Math.PI * 2); g.fill(); g.lineWidth = 1.5; g.strokeStyle = INK; g.stroke(); }
+  g.fillStyle = INK; for (const dx of [-6, 6]) { g.beginPath(); g.arc(x + dx, y + 1, 2.6, 0, Math.PI * 2); g.fill(); }
+  g.lineWidth = 3; g.beginPath(); g.moveTo(x - 13, y - 9); g.lineTo(x - 3, y - 5); g.moveTo(x + 13, y - 9); g.lineTo(x + 3, y - 5); g.stroke();
+}
+function dessinerEnnemi(e, x, y, t) {
+  const g = ctx; g.save(); g.translate(x, y);
+  if (e.ecrase > 0) g.scale(1.3, 0.35);
+  if (e.dir > 0) g.scale(-1, 1);
+  const pas = Math.sin(t * 12) * 5;
+  if (e.sorte === 'eau') {
+    g.fillStyle = '#2b5fa8'; for (const dx of [-8, 8]) { rondRect(g, dx - 5, -10 + (dx > 0 ? pas : -pas) * 0.4, 10, 12, 3); g.fill(); }
+    g.beginPath(); g.moveTo(-6, -78); g.lineTo(6, -78); g.lineTo(6, -66); g.quadraticCurveTo(20, -58, 20, -42); g.lineTo(20, -8); g.quadraticCurveTo(20, -4, 16, -4); g.lineTo(-16, -4); g.quadraticCurveTo(-20, -4, -20, -8); g.lineTo(-20, -42); g.quadraticCurveTo(-20, -58, -6, -66); g.closePath();
+    g.fillStyle = 'rgba(200,232,255,.95)'; g.fill(); trace(g, 3);
+    g.fillStyle = '#2b5fa8'; rondRect(g, -8, -86, 16, 10, 3); g.fill(); trace(g, 2);
+    g.fillStyle = '#4c8fe0'; g.fillRect(-19, -32, 38, 14); g.strokeStyle = INK; g.lineWidth = 1.5; g.strokeRect(-19, -32, 38, 14);
+    yeuxFache(g, 0, -48);
+  } else {
+    g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -52); g.quadraticCurveTo(10, -70, 4, -84); g.stroke();
+    g.fillStyle = '#7cc46b'; rondRect(g, -4, -96, 18, 14, 3); g.fill(); trace(g, 2);
+    rondRect(g, -24, -52, 48, 50, 6); g.fillStyle = '#efe2c2'; g.fill(); trace(g, 3);
+    g.fillStyle = '#d7c49a'; g.fillRect(-21, -48, 42, 6);
+    yeuxFache(g, 0, -30);
+    g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.arc(0, -10, 6, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
+  }
+  g.restore();
+}
+function panneau(g, x, sol, texte) {
+  g.font = `800 20px ${FONT}`; const l = Math.max(120, g.measureText(texte).width + 30);
+  g.fillStyle = '#8a5a2b'; g.fillRect(x - 5, sol - 90, 10, 90); g.strokeStyle = INK; g.lineWidth = 2.5; g.strokeRect(x - 5, sol - 90, 10, 90);
+  rondRect(g, x - l / 2, sol - 150, l, 56, 8); g.fillStyle = IVOIRE; g.fill(); trace(g, 3);
+  g.fillStyle = INK; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(texte, x, sol - 122);
+}
+function parasol(g, x, sol, ouvert) {
+  g.fillStyle = '#5b5b62'; g.fillRect(x - 3, sol - 150, 6, 150);
+  if (ouvert) {
+    for (let k = 0; k < 6; k++) {
+      g.beginPath(); g.moveTo(x, sol - 170); g.lineTo(x - 90 + k * 30, sol - 130); g.lineTo(x - 60 + k * 30, sol - 130); g.closePath();
+      g.fillStyle = k % 2 ? JAUNE : ORANGE; g.fill();
+    }
+    g.beginPath(); g.moveTo(x, sol - 170); g.lineTo(x - 90, sol - 130); g.lineTo(x + 90, sol - 130); g.closePath(); trace(g, 3);
+    g.fillStyle = INK; g.font = `900 16px ${FONT}`; g.textAlign = 'center'; g.fillText('SUZE', x, sol - 140);
+  } else {
+    g.beginPath(); g.moveTo(x, sol - 175); g.lineTo(x - 12, sol - 90); g.lineTo(x + 12, sol - 90); g.closePath(); g.fillStyle = ORANGE; g.fill(); trace(g, 3);
+  }
+  // chaise de terrasse
+  g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.moveTo(x + 30, sol); g.lineTo(x + 34, sol - 36); g.lineTo(x + 64, sol - 36); g.lineTo(x + 66, sol); g.moveTo(x + 62, sol - 36); g.lineTo(x + 64, sol - 80); g.stroke();
+  g.strokeStyle = '#d24b3a'; g.lineWidth = 3; for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo(x + 62, sol - 46 - k * 9); g.lineTo(x + 64, sol - 46 - k * 9); g.stroke(); }
+}
+function bistrot(g, x, sol) {
+  g.fillStyle = '#f3e2b8'; g.beginPath(); g.rect(x - 200, sol - 330, 400, 330); g.fill(); trace(g);
+  g.fillStyle = '#5f6d82'; g.beginPath(); g.moveTo(x - 210, sol - 330); g.lineTo(x - 170, sol - 390); g.lineTo(x + 170, sol - 390); g.lineTo(x + 210, sol - 330); g.closePath(); g.fill(); trace(g);
+  for (let k = 0; k < 8; k++) { g.beginPath(); g.moveTo(x - 200 + k * 50, sol - 200); g.lineTo(x - 150 + k * 50, sol - 200); g.lineTo(x - 150 + k * 50, sol - 168); g.quadraticCurveTo(x - 175 + k * 50, sol - 156, x - 200 + k * 50, sol - 168); g.closePath(); g.fillStyle = k % 2 ? IVOIRE : ORANGE; g.fill(); }
+  g.beginPath(); g.rect(x - 200, sol - 200, 400, 32); trace(g, 3);
+  rondRect(g, x - 110, sol - 280, 220, 50, 8); g.fillStyle = '#2f5d3a'; g.fill(); trace(g, 3);
+  g.fillStyle = JAUNE; g.font = `900 30px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('BISTROT', x, sol - 254);
+  rondRect(g, x - 40, sol - 150, 80, 150, 6); g.fillStyle = '#6b3b1f'; g.fill(); trace(g, 3);
+  g.fillStyle = JAUNE; g.beginPath(); g.arc(x + 24, sol - 70, 5, 0, Math.PI * 2); g.fill();
+  for (const fx of [x - 170, x + 70]) { g.fillStyle = '#87b7d9'; g.beginPath(); g.rect(fx, sol - 140, 100, 90); g.fill(); trace(g, 3); }
+  g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 120, sol - 140); g.lineTo(x - 120, sol - 50); g.moveTo(x + 120, sol - 140); g.lineTo(x + 120, sol - 50); g.stroke();
+}
+function dessinerDeco(d, x, sol, t) {
+  const g = ctx;
+  if (d.sorte === 'lampadaire') {
+    g.fillStyle = '#2f3a3a'; g.fillRect(x - 4, sol - 170, 8, 170); g.fillRect(x - 12, sol - 12, 24, 12);
+    rondRect(g, x - 14, sol - 200, 28, 34, 6); g.fillStyle = '#ffe9a6'; g.fill(); trace(g, 3);
+  } else if (d.sorte === 'arbre') {
+    g.fillStyle = '#7d4a1e'; g.fillRect(x - 8, sol - 110, 16, 110); g.strokeStyle = INK; g.lineWidth = 2.5; g.strokeRect(x - 8, sol - 110, 16, 110);
+    g.fillStyle = '#55a83a'; g.beginPath(); g.arc(x, sol - 150, 52, 0, Math.PI * 2); g.arc(x - 40, sol - 120, 34, 0, Math.PI * 2); g.arc(x + 42, sol - 122, 36, 0, Math.PI * 2); g.fill(); trace(g, 3);
+  } else if (d.sorte === 'fleurs') {
+    rondRect(g, x - 34, sol - 34, 68, 34, 4); g.fillStyle = '#c98a4b'; g.fill(); trace(g, 2.5);
+    for (let k = 0; k < 5; k++) { g.fillStyle = k % 2 ? '#e0453a' : '#ff8fb0'; g.beginPath(); g.arc(x - 26 + k * 13, sol - 42 - (k % 2) * 6, 8, 0, Math.PI * 2); g.fill(); trace(g, 2); }
+  } else if (d.sorte === 'banc') {
+    g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.moveTo(x - 40, sol); g.lineTo(x - 40, sol - 30); g.moveTo(x + 40, sol); g.lineTo(x + 40, sol - 30); g.stroke();
+    rondRect(g, x - 50, sol - 36, 100, 10, 3); g.fillStyle = '#3f7d5a'; g.fill(); trace(g, 2.5);
+    rondRect(g, x - 50, sol - 62, 100, 10, 3); g.fill(); trace(g, 2.5);
+  } else if (d.sorte === 'panneau') panneau(g, x, sol, d.texte);
+  else if (d.sorte === 'parasol') parasol(g, x, sol, jeu && jeu.passageAtteint);
+  else if (d.sorte === 'bistrot') bistrot(g, x, sol);
+}
+
+// ---------- État du jeu ----------
+let etat = 'titre', jeu = null, tTitre = 0;
+const COLETTE = { w: 46, h: 104 };
+const PHYS = { vitesse: 310, accelSol: 2200, accelAir: 1500, frein: 2600, gravite: 2100, saut: 1020, sautCoupe: 420, chuteMax: 1200, coyote: 0.1, tampon: 0.16 };
+
+function nouvellePartie() {
+  const p = new URLSearchParams(location.search);
+  const graine = p.has('graine') ? Number(p.get('graine')) : (Date.now() % 1e9);
+  const L = G.genererValide(graine);
+  const solY = c => G.surface(L, c) * TILE;
+  jeu = {
+    L, t: 0, score: 0, vies: 3, bouteilles: 0,
+    pris: new Set(), etats: {}, bosses: {},
+    objets: L.objets.map(o => ({ ...o, x: o.c * TILE + 32, y: o.r * TILE + 32 })),
+    ennemis: L.ennemis.map(e => ({ ...e, x: e.c * TILE + 32, y: solY(e.c), vx: 0, vy: 0, w: e.sorte === 'eau' ? 38 : 44, h: e.sorte === 'eau' ? 80 : 52, dir: -1, mort: false, ecrase: 0, sautT: 1 + Math.random() })),
+    pop: [], particules: [], bulle: null, combo: {}, doree: 0,
+    passageAtteint: false, reapparition: { x: L.depart.c * TILE + 32, y: solY(L.depart.c) },
+    arriveeX: L.arrivee.c * TILE, camX: 0, fin: 0,
+  };
+  jeu.c = { x: jeu.reapparition.x, y: jeu.reapparition.y, vx: 0, vy: 0, sol: true, dir: 1, coyote: 0, tampon: 0, invuln: 0, anim: 0, reception: 0, ...COLETTE };
+  dire('Oh bordel, ma Suze !', 2.6);
+}
+function dire(texte, duree = 2.2) { jeu.bulle = { texte, t: duree }; }
+
+// ---------- Entrées : tactile multipoint (comme João à Porto) et clavier ----------
+const clavier = { gauche: false, droite: false, saut: false };
+const pointeurs = new Map();
+let sautAppui = false;
+const BTN = () => ({ g: { x: SAFE_L + 95, y: 625, r: 62 }, d: { x: SAFE_L + 245, y: 625, r: 62 } });
+const UI = () => ({ pause: { x: W - SAFE_R - 60, y: 52, r: 32 }, son: { x: W - SAFE_R - 135, y: 52, r: 32 } });
+function versJeu(e) { return { x: (e.clientX - offX) / ech, y: (e.clientY - offY) / ech }; }
+function zone(p) {
+  if (p.x < W * 0.42) return p.x < SAFE_L + 170 ? 'gauche' : 'droite';
+  return 'saut';
+}
+const dans = (p, b) => Math.hypot(p.x - b.x, p.y - b.y) <= b.r + 12;
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault(); audio();
+  const p = versJeu(e), ui = UI();
+  if (dans(p, ui.son)) { muet = !muet; STOCK.ecrire('scb-muet', muet); return; }
+  if (etat === 'jeu' && dans(p, ui.pause)) { etat = 'pause'; return; }
+  if (etat === 'titre') { nouvellePartie(); etat = 'jeu'; return; }
+  if (etat === 'pause') { etat = 'jeu'; return; }
+  if ((etat === 'gameover' || etat === 'victoire') && jeu.fin > 1.2) { etat = 'titre'; return; }
+  if (etat !== 'jeu') return;
+  const z = zone(p); pointeurs.set(e.pointerId, z);
+  if (z === 'saut') sautAppui = true;
+  canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!pointeurs.has(e.pointerId)) return;
+  const z = zone(versJeu(e)), avant = pointeurs.get(e.pointerId);
+  if (avant !== 'saut' && z !== 'saut') pointeurs.set(e.pointerId, z);
+});
+const lacher = e => pointeurs.delete(e.pointerId);
+canvas.addEventListener('pointerup', lacher); canvas.addEventListener('pointercancel', lacher);
+addEventListener('keydown', e => {
+  audio();
+  const k = e.key;
+  if (k === 'ArrowLeft') clavier.gauche = true;
+  else if (k === 'ArrowRight') clavier.droite = true;
+  else if (k === 'ArrowUp' || k === ' ') {
+    if (!e.repeat) {
+      if (etat === 'titre') { nouvellePartie(); etat = 'jeu'; }
+      else if ((etat === 'gameover' || etat === 'victoire') && jeu.fin > 1.2) etat = 'titre';
+      else sautAppui = true;
+    }
+    clavier.saut = true;
+  } else if (k === 'p' || k === 'P') { if (etat === 'jeu') etat = 'pause'; else if (etat === 'pause') etat = 'jeu'; }
+  else if (k === 'r' || k === 'R') { nouvellePartie(); etat = 'jeu'; }
+  else if (k === 'm' || k === 'M') { muet = !muet; STOCK.ecrire('scb-muet', muet); }
+  else return;
+  e.preventDefault();
+});
+addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft') clavier.gauche = false;
+  else if (e.key === 'ArrowRight') clavier.droite = false;
+  else if (e.key === 'ArrowUp' || e.key === ' ') clavier.saut = false;
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && etat === 'jeu') etat = 'pause'; });
+function commandes() {
+  let g = clavier.gauche, d = clavier.droite, s = clavier.saut;
+  for (const z of pointeurs.values()) { if (z === 'gauche') g = true; else if (z === 'droite') d = true; else s = true; }
+  return { g, d, s };
+}
+
+// ---------- Physique et collisions sur la grille de tuiles ----------
+function solide(c, r) {
+  if (c < 0 || c >= jeu.L.cols) return true;
+  return G.solide(jeu.L, c, r);
+}
+function bougerX(e, dx) {
+  e.x += dx;
+  const r0 = Math.floor((e.y - e.h + 1) / TILE), r1 = Math.floor((e.y - 1) / TILE);
+  if (dx > 0) { const c = Math.floor((e.x + e.w / 2) / TILE); for (let r = r0; r <= r1; r++) if (solide(c, r)) { e.x = c * TILE - e.w / 2 - 0.01; e.vx = 0; return true; } }
+  else if (dx < 0) { const c = Math.floor((e.x - e.w / 2) / TILE); for (let r = r0; r <= r1; r++) if (solide(c, r)) { e.x = (c + 1) * TILE + e.w / 2 + 0.01; e.vx = 0; return true; } }
+  return false;
+}
+function bougerY(e, dy) {
+  e.y += dy;
+  const c0 = Math.floor((e.x - e.w / 2 + 1) / TILE), c1 = Math.floor((e.x + e.w / 2 - 1) / TILE);
+  if (dy > 0) {
+    const r = Math.floor(e.y / TILE);
+    for (let c = c0; c <= c1; c++) if (solide(c, r) && r >= 0) { e.y = r * TILE; e.vy = 0; e.sol = true; return null; }
+  } else if (dy < 0) {
+    const r = Math.floor((e.y - e.h) / TILE), touches = [];
+    for (let c = c0; c <= c1; c++) if (r >= 0 && solide(c, r)) touches.push(c);
+    if (touches.length) {
+      e.y = (r + 1) * TILE + e.h + 0.01; e.vy = 0;
+      touches.sort((a, b) => Math.abs(a * TILE + 32 - e.x) - Math.abs(b * TILE + 32 - e.x));
+      return { c: touches[0], r };
+    }
+  }
+  return null;
+}
+function particules(x, y, n, coul, force = 220) {
+  for (let k = 0; k < n; k++) { const a = Math.random() * Math.PI * 2; jeu.particules.push({ x, y, vx: Math.cos(a) * force * Math.random(), vy: Math.sin(a) * force * Math.random() - 120, t: 0.5 + Math.random() * 0.3, coul }); }
+}
+const POINTS = { suze: 100, verre: 20, glacon: 10, citron: 50, cacahuete: 0, doree: 0 };
+function ramasser(sorte, x, y) {
+  jeu.score += POINTS[sorte];
+  if (POINTS[sorte]) jeu.pop.push({ x, y, t: 0.9, texte: '+' + POINTS[sorte] });
+  if (sorte === 'suze') { jeu.bouteilles++; SON.suze(); }
+  else if (sorte === 'verre') SON.verre();
+  else if (sorte === 'glacon') SON.glacon();
+  else if (sorte === 'citron') SON.verre();
+  else if (sorte === 'cacahuete') { jeu.vies = Math.min(5, jeu.vies + 1); SON.vie(); jeu.pop.push({ x, y, t: 1.2, texte: '+1 vie' }); }
+  else if (sorte === 'doree') { jeu.doree = 8; SON.tonic(); dire('Millésime exceptionnel !'); }
+  particules(x, y, 8, sorte === 'glacon' ? '#c9ecff' : JAUNE, 160);
+  // Combo Suze Tonic : la recette du dos de la bouteille (Suze, citron, glaçons)
+  if (['suze', 'citron', 'glacon'].includes(sorte)) {
+    jeu.combo[sorte] = jeu.t;
+    if (['suze', 'citron', 'glacon'].every(k => jeu.combo[k] !== undefined && jeu.t - jeu.combo[k] < 6)) {
+      jeu.combo = {}; jeu.score += 300; SON.tonic();
+      jeu.pop.push({ x, y: y - 40, t: 1.6, texte: 'SUZE TONIC ! +300', gros: true });
+    }
+  }
+}
+function cognerBloc(c, r) {
+  const L = jeu.L, i = r * L.cols + c, t = L.tiles[i];
+  jeu.bosses[i] = 0.14;
+  if (t === T.CAPSULE) {
+    L.tiles[i] = T.CAPSULE_VIDE;
+    const sorte = L.contenus[i] || 'suze';
+    jeu.pop.push({ x: c * TILE + 32, y: r * TILE - 10, t: 0.7, objet: sorte });
+    ramasser(sorte, c * TILE + 32, r * TILE - 20);
+    if (sorte === 'suze' && jeu.bouteilles === 1) dire('Millésime exceptionnel !');
+  } else SON.bloc();
+  // un ennemi posé sur le bloc cogné est renversé
+  for (const e of jeu.ennemis) if (!e.mort && Math.abs(e.x - (c * TILE + 32)) < 40 && Math.abs(e.y - r * TILE) < 4) { e.mort = true; e.ecrase = 0.5; jeu.score += 50; }
+}
+function perdreVie(cause) {
+  jeu.vies--; SON.aie();
+  if (jeu.vies <= 0) { etat = 'gameover'; jeu.fin = 0; enregistrer(); return; }
+  if (cause === 'chute') {
+    const c = jeu.c; c.x = jeu.reapparition.x; c.y = jeu.reapparition.y; c.vx = 0; c.vy = 0;
+    dire('On ne va quand même pas s\'arrêter là.', 2.6);
+  } else dire('Aïe ! Ça pique, l\'eau plate.', 1.8);
+  jeu.c.invuln = 1.8;
+}
+function enregistrer() {
+  records.push({ score: jeu.score, date: new Date().toISOString().slice(0, 10) });
+  records.sort((a, b) => b.score - a.score); records = records.slice(0, 5);
+  STOCK.ecrire('scb-records', records);
+}
+
+function maj(dt) {
+  const J = jeu, c = J.c, k = commandes();
+  J.t += dt;
+  // déplacement horizontal
+  const cible = (k.d ? 1 : 0) - (k.g ? 1 : 0);
+  const acc = c.sol ? PHYS.accelSol : PHYS.accelAir;
+  if (cible) { c.vx += cible * acc * dt; c.dir = cible; }
+  else if (c.sol) { const f = PHYS.frein * dt; c.vx = Math.abs(c.vx) <= f ? 0 : c.vx - Math.sign(c.vx) * f; }
+  c.vx = Math.max(-PHYS.vitesse, Math.min(PHYS.vitesse, c.vx));
+  // saut : coyote time et tampon de saut pour pardonner les appuis un peu tôt ou un peu tard
+  c.coyote = c.sol ? PHYS.coyote : c.coyote - dt;
+  if (sautAppui) { c.tampon = PHYS.tampon; sautAppui = false; }
+  else c.tampon -= dt;
+  if (c.tampon > 0 && c.coyote > 0) { c.vy = -PHYS.saut; c.tampon = 0; c.coyote = 0; c.sol = false; SON.saut(); }
+  if (!k.s && c.vy < -PHYS.sautCoupe) c.vy = -PHYS.sautCoupe;
+  c.vy = Math.min(PHYS.chuteMax, c.vy + PHYS.gravite * dt);
+  const basAvant = c.y, etaitAuSol = c.sol;
+  bougerX(c, c.vx * dt);
+  c.sol = false;
+  const coup = bougerY(c, c.vy * dt);
+  if (coup) { const t = J.L.tiles[coup.r * J.L.cols + coup.c]; if (t === T.CAPSULE || t === T.BRIQUE || t === T.CAPSULE_VIDE) cognerBloc(coup.c, coup.r); }
+  if (c.sol && !etaitAuSol) { c.reception = 0.1; particules(c.x, c.y, 5, '#e8dcc0', 90); }
+  c.reception -= dt; c.invuln -= dt; J.doree -= dt;
+  c.x = Math.max(c.w / 2, c.x);
+  if (c.y - c.h > H + 40) { perdreVie('chute'); return; }
+  c.anim += Math.abs(c.vx) * dt;
+
+  // objets
+  for (const o of J.objets) {
+    if (J.pris.has(o.id)) continue;
+    if (Math.abs(o.x - c.x) < c.w / 2 + 18 && o.y > c.y - c.h - 18 && o.y < c.y + 10) { J.pris.add(o.id); ramasser(o.sorte, o.x, o.y); }
+  }
+  // ennemis : actifs seulement près de l'écran, pour qu'ils ne tombent pas tous dans les trous
+  for (const e of J.ennemis) {
+    if (e.ecrase > 0) { e.ecrase -= dt; continue; }
+    if (e.mort) continue;
+    if (Math.abs(e.x - c.x) > W * 1.1) continue;
+    const v = e.sorte === 'eau' ? 75 : 95;
+    if (e.sorte === 'tisane') {
+      e.sautT -= dt;
+      if (e.sol && e.sautT <= 0) { e.vy = -620; e.sautT = 1.3; e.sol = false; }
+      e.vx = e.sol ? 0 : e.dir * v;
+    } else e.vx = e.dir * v;
+    e.vy = Math.min(PHYS.chuteMax, e.vy + PHYS.gravite * dt);
+    if (bougerX(e, e.vx * dt)) e.dir *= -1;
+    e.sol = false; bougerY(e, e.vy * dt);
+    // demi-tour au bord d'un trou
+    if (e.sol) { const devant = Math.floor((e.x + e.dir * (e.w / 2 + 2)) / TILE), dessous = Math.floor(e.y / TILE); if (!solide(devant, dessous)) e.dir *= -1; }
+    if (e.y > H + 100) e.mort = true;
+    // contact avec Colette
+    const chevauche = Math.abs(e.x - c.x) < (e.w + c.w) / 2 - 4 && c.y > e.y - e.h + 6 && c.y - c.h < e.y - 4;
+    if (!chevauche) continue;
+    if (J.doree > 0) { e.mort = true; e.ecrase = 0.5; J.score += 50; SON.ecrase(); particules(e.x, e.y - 30, 10, '#fff3a0'); continue; }
+    if (c.vy > 0 && basAvant <= e.y - e.h + 26) {
+      e.mort = true; e.ecrase = 0.5; c.vy = k.s ? -820 : -560; J.score += 50; SON.ecrase();
+      J.pop.push({ x: e.x, y: e.y - e.h, t: 0.8, texte: '+50' }); particules(e.x, e.y - 20, 8, '#fff');
+    } else if (c.invuln <= 0) { perdreVie('ennemi'); if (etat !== 'jeu') return; c.vy = -380; c.vx = (c.x < e.x ? -1 : 1) * 260; }
+  }
+  // point de passage
+  if (!J.passageAtteint && c.x > J.L.passage.c * TILE) {
+    J.passageAtteint = true; J.reapparition = { x: J.L.passage.c * TILE + 32, y: G.surface(J.L, J.L.passage.c) * TILE };
+    SON.passage(); dire('EH, TU SUZE ?'); particules(c.x, c.y - 140, 14, JAUNE);
+  }
+  // arrivée au bistrot
+  if (c.x >= J.arriveeX) { etat = 'victoire'; J.fin = 0; J.score += 500 + J.vies * 200; enregistrer(); SON.victoire(); }
+  // effets
+  for (const p of J.particules) { p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; }
+  J.particules = J.particules.filter(p => p.t > 0);
+  for (const p of J.pop) { p.t -= dt; p.y -= 60 * dt; }
+  J.pop = J.pop.filter(p => p.t > 0);
+  for (const i in J.bosses) { J.bosses[i] -= dt; if (J.bosses[i] <= 0) delete J.bosses[i]; }
+  if (J.bulle) { J.bulle.t -= dt; if (J.bulle.t <= 0) J.bulle = null; }
+  // caméra horizontale avec zone morte
+  const gauche = W * 0.3, droite = W * 0.5;
+  if (c.x - J.camX > droite) J.camX = c.x - droite;
+  if (c.x - J.camX < gauche) J.camX = c.x - gauche;
+  J.camX = Math.max(0, Math.min(J.L.largeur - W, J.camX));
+}
+
+// ---------- Rendu ----------
+function ciel() {
+  const g = ctx.createLinearGradient(0, 0, 0, 500);
+  g.addColorStop(0, '#5fb4ea'); g.addColorStop(1, '#bfe6fb');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function frameColette(c) {
+  if (!c.sol) return c.vy < -250 ? 'saut_02' : c.vy < 250 ? 'saut_03' : 'saut_04';
+  if (c.reception > 0) return 'saut_05';
+  if (Math.abs(c.vx) > 20) return 'marche_0' + (1 + Math.floor(c.anim / 38) % 6);
+  return 'profil_01';
+}
+function dessinerColette(nom, x, y, dir, ech = ECH_COLETTE, alpha = 1) {
+  const i = IMG[nom]; if (!pret(i)) return;
+  const w = i.naturalWidth * ech, h = i.naturalHeight * ech;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x, y); if (dir < 0) ctx.scale(-1, 1);
+  ctx.drawImage(i, -w / 2, -h, w, h); ctx.restore();
+}
+function bulle(texte, x, y) {
+  ctx.font = `800 24px ${FONT}`;
+  const l = ctx.measureText(texte).width + 34, bx = Math.max(10, Math.min(W - l - 10, x - l / 2)), by = y - 66;
+  rondRect(ctx, bx, by, l, 48, 14); ctx.fillStyle = '#fff'; ctx.fill(); trace(ctx, 3);
+  ctx.beginPath(); ctx.moveTo(x - 10, by + 47); ctx.lineTo(x, by + 66); ctx.lineTo(x + 12, by + 47); ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x - 10, by + 48); ctx.lineTo(x, by + 66); ctx.lineTo(x + 12, by + 48); trace(ctx, 3);
+  ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(texte, bx + l / 2, by + 25);
+}
+function texteContour(t, x, y, taille, coul = IVOIRE, larg = 8, poids = 900) {
+  ctx.font = `${poids} ${taille}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.lineWidth = larg; ctx.strokeStyle = INK; ctx.strokeText(t, x, y);
+  ctx.fillStyle = coul; ctx.fillText(t, x, y);
+}
+function coeur(x, y, plein) {
+  ctx.save(); ctx.translate(x, y); ctx.beginPath();
+  ctx.moveTo(0, 10); ctx.bezierCurveTo(-22, -6, -12, -22, 0, -10); ctx.bezierCurveTo(12, -22, 22, -6, 0, 10);
+  ctx.fillStyle = plein ? '#e0453a' : 'rgba(255,255,255,.5)'; ctx.fill(); trace(ctx, 3); ctx.restore();
+}
+function boutonRond(b, dessin, actif) {
+  ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+  ctx.fillStyle = actif ? 'rgba(255,185,7,.85)' : 'rgba(255,246,224,.55)'; ctx.fill(); trace(ctx, 3);
+  ctx.fillStyle = INK; dessin(b);
+}
+function dessinerMonde() {
+  const J = jeu, L = J.L, cam = Math.round(J.camX);
+  ciel();
+  dessinerCouche(NUAGES, 0.08, cam + J.t * 12);
+  dessinerCouche(LOINTAIN, 0.2, cam);
+  dessinerCouche(MILIEU, 0.5, cam);
+  ctx.save(); ctx.translate(-cam, 0);
+  for (const d of L.deco) {
+    const x = d.c * TILE + 32; if (x < cam - 260 || x > cam + W + 260) continue;
+    const s = G.surface(L, d.c); if (s === null) continue;
+    dessinerDeco(d, x, s * TILE, J.t);
+  }
+  const c0 = Math.max(0, Math.floor(cam / TILE)), c1 = Math.min(L.cols - 1, Math.floor((cam + W) / TILE) + 1);
+  for (let r = 0; r < ROWS; r++) for (let c = c0; c <= c1; c++) {
+    const i = r * L.cols + c, t = L.tiles[i]; if (!t) continue;
+    const b = J.bosses[i] ? -Math.sin((0.14 - J.bosses[i]) / 0.14 * Math.PI) * 12 : 0;
+    ctx.drawImage(TUILES[t], c * TILE, r * TILE + b, TILE, TILE);
+  }
+  for (const o of J.objets) if (!J.pris.has(o.id) && o.x > cam - 40 && o.x < cam + W + 40) dessinerObjet(o.sorte, o.x, o.y, J.t);
+  for (const e of J.ennemis) if ((!e.mort || e.ecrase > 0) && e.x > cam - 80 && e.x < cam + W + 80) dessinerEnnemi(e, e.x, e.y, J.t);
+  for (const p of J.pop) {
+    if (p.objet) dessinerObjet(p.objet, p.x, p.y, 0);
+    else { ctx.globalAlpha = Math.min(1, p.t * 2); texteContour(p.texte, p.x, p.y, p.gros ? 34 : 24, p.gros ? JAUNE : IVOIRE, 6); ctx.globalAlpha = 1; }
+  }
+  const c = J.c;
+  const clignote = c.invuln > 0 && Math.floor(J.t * 14) % 2 === 0;
+  if (J.doree > 0) { ctx.save(); ctx.shadowColor = '#ffe14a'; ctx.shadowBlur = 30; }
+  if (etat === 'gameover') dessinerColette('perte_01', c.x, c.y, 1);
+  else if (!clignote) dessinerColette(frameColette(c), c.x, c.y, c.dir);
+  if (J.doree > 0) ctx.restore();
+  for (const p of J.particules) { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.fillStyle = p.coul; ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  // la bulle se dessine en coordonnées écran pour rester entière près des bords
+  if (J.bulle) bulle(J.bulle.texte, c.x - cam, c.y - c.h - 18);
+}
+function dessinerHUD() {
+  const J = jeu, x0 = SAFE_L + 34;
+  for (let k = 0; k < Math.max(3, J.vies); k++) coeur(x0 + k * 40, 44, k < J.vies);
+  bouteille(ctx, x0 + 8, 96, 0.62, '#9a4a12', IVOIRE);
+  texteContour('× ' + J.bouteilles, x0 + 58, 98, 28, IVOIRE, 7);
+  texteContour(String(J.score).padStart(6, '0'), W / 2, 44, 34, IVOIRE, 8);
+  texteContour('METZ', W / 2, 88, 22, JAUNE, 6);
+  const ui = UI();
+  boutonRond(ui.pause, b => { ctx.fillRect(b.x - 10, b.y - 12, 7, 24); ctx.fillRect(b.x + 3, b.y - 12, 7, 24); });
+  boutonRond(ui.son, b => { ctx.beginPath(); ctx.moveTo(b.x - 14, b.y - 6); ctx.lineTo(b.x - 6, b.y - 6); ctx.lineTo(b.x + 4, b.y - 15); ctx.lineTo(b.x + 4, b.y + 15); ctx.lineTo(b.x - 6, b.y + 6); ctx.lineTo(b.x - 14, b.y + 6); ctx.fill(); if (muet) { ctx.lineWidth = 4; ctx.strokeStyle = '#d0342c'; ctx.beginPath(); ctx.moveTo(b.x - 18, b.y - 18); ctx.lineTo(b.x + 16, b.y + 18); ctx.stroke(); } else { ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.beginPath(); ctx.arc(b.x + 6, b.y, 10, -0.8, 0.8); ctx.stroke(); } });
+  if (matchMedia('(pointer: coarse)').matches || pointeurs.size) {
+    const btn = BTN(), k = commandes();
+    boutonRond(btn.g, b => { ctx.beginPath(); ctx.moveTo(b.x - 20, b.y); ctx.lineTo(b.x + 14, b.y - 22); ctx.lineTo(b.x + 14, b.y + 22); ctx.fill(); }, k.g);
+    boutonRond(btn.d, b => { ctx.beginPath(); ctx.moveTo(b.x + 20, b.y); ctx.lineTo(b.x - 14, b.y - 22); ctx.lineTo(b.x - 14, b.y + 22); ctx.fill(); }, k.d);
+    const s = { x: W - SAFE_R - 110, y: 625, r: 62 };
+    boutonRond(s, b => { ctx.beginPath(); ctx.moveTo(b.x, b.y - 24); ctx.lineTo(b.x + 22, b.y + 6); ctx.lineTo(b.x - 22, b.y + 6); ctx.fill(); ctx.fillRect(b.x - 8, b.y + 6, 16, 16); }, k.s);
+  }
+}
+function voile(alpha = 0.55) { ctx.fillStyle = `rgba(42,26,31,${alpha})`; ctx.fillRect(0, 0, W, H); }
+function logo(x, y) {
+  texteContour('SUPER', x, y - 92, 46, IVOIRE, 10);
+  ctx.font = `900 118px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.lineWidth = 16; ctx.strokeStyle = INK; ctx.strokeText('COLETTE', x, y);
+  const g = ctx.createLinearGradient(0, y - 50, 0, y + 50); g.addColorStop(0, ORANGE); g.addColorStop(0.5, ORANGE); g.addColorStop(0.5, JAUNE); g.addColorStop(1, JAUNE);
+  ctx.fillStyle = g; ctx.fillText('COLETTE', x, y);
+  texteContour('BROS.', x + 150, y + 86, 50, IVOIRE, 10);
+}
+function ecranTitre(dt) {
+  tTitre += dt;
+  ciel(); dessinerCouche(NUAGES, 0.08, tTitre * 30); dessinerCouche(LOINTAIN, 0.2, tTitre * 60); dessinerCouche(MILIEU, 0.5, tTitre * 60);
+  ctx.fillStyle = '#d8b35a'; ctx.fillRect(0, 600, W, 120); for (let x = 0; x < W; x += TILE) ctx.drawImage(TUILES[T.SOL], x - (tTitre * 160 % TILE), 600, TILE, TILE);
+  const cx = W * 0.6;
+  logo(cx, 210);
+  rondRect(ctx, cx - 250, 330, 500, 46, 23); ctx.fillStyle = JAUNE; ctx.fill(); trace(ctx, 3);
+  ctx.fillStyle = INK; ctx.font = `800 24px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('À la recherche de la Suze perdue', cx, 354);
+  dessinerColette('face_01', W * 0.2 + SAFE_L, 600, 1, 0.95);
+  if (Math.floor(tTitre * 2) % 2 === 0) texteContour('Touche l\'écran pour jouer', cx, 450, 34, IVOIRE, 8);
+  if (records.length) {
+    texteContour('Meilleurs scores', cx, 520, 22, JAUNE, 6);
+    texteContour(records.slice(0, 3).map(r => r.score).join('   ·   '), cx, 558, 24, IVOIRE, 6);
+  }
+  const ui = UI();
+  boutonRond(ui.son, b => { ctx.beginPath(); ctx.moveTo(b.x - 14, b.y - 6); ctx.lineTo(b.x - 6, b.y - 6); ctx.lineTo(b.x + 4, b.y - 15); ctx.lineTo(b.x + 4, b.y + 15); ctx.lineTo(b.x - 6, b.y + 6); ctx.lineTo(b.x - 14, b.y + 6); ctx.fill(); if (muet) { ctx.lineWidth = 4; ctx.strokeStyle = '#d0342c'; ctx.beginPath(); ctx.moveTo(b.x - 18, b.y - 18); ctx.lineTo(b.x + 16, b.y + 18); ctx.stroke(); } });
+}
+function ecranFin() {
+  voile(0.6);
+  if (etat === 'victoire') {
+    dessinerColette('victoire_01', W / 2 - 300, 560, 1, 1.5);
+    texteContour('Millésime exceptionnel !', W / 2 + 120, 170, 54, JAUNE, 10);
+    texteContour('Colette a traversé Metz', W / 2 + 120, 245, 30, IVOIRE, 7);
+    texteContour('Score : ' + jeu.score + '   ·   Suze : ' + jeu.bouteilles, W / 2 + 120, 320, 34, IVOIRE, 8);
+    texteContour('Prochain arrêt : Paris… bientôt', W / 2 + 120, 395, 28, IVOIRE, 7);
+  } else {
+    dessinerColette('perte_01', W / 2 - 300, 520, 1, 1.5);
+    texteContour('L\'apéro est terminé.', W / 2 + 120, 200, 56, JAUNE, 10);
+    texteContour('Enfin, théoriquement.', W / 2 + 120, 270, 36, IVOIRE, 8);
+    texteContour('Score : ' + jeu.score, W / 2 + 120, 350, 34, IVOIRE, 8);
+  }
+  if (jeu.fin > 1.2 && Math.floor(jeu.fin * 2) % 2 === 0) texteContour('Touche l\'écran pour rejouer', W / 2 + 120, 480, 32, IVOIRE, 8);
+}
+
+let dernier = performance.now(), reste = 0;
+const PAS = 1 / 120;
+function boucle(now) {
+  const dt = Math.min(0.1, (now - dernier) / 1000); dernier = now;
+  if (etat === 'titre') ecranTitre(dt);
+  else {
+    if (etat === 'jeu') { reste += dt; while (reste >= PAS && etat === 'jeu') { maj(PAS); reste -= PAS; } }
+    else { reste = 0; jeu.fin += dt; }
+    dessinerMonde();
+    dessinerHUD();
+    if (etat === 'pause') { voile(); texteContour('Pause', W / 2, 300, 80, JAUNE, 12); texteContour('Touche l\'écran pour reprendre', W / 2, 400, 32, IVOIRE, 8); }
+    if (etat === 'gameover' || etat === 'victoire') ecranFin();
+  }
+  requestAnimationFrame(boucle);
+}
+requestAnimationFrame(boucle);
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+</script>
+</body>
+</html>
