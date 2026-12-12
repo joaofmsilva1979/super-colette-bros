@@ -3,7 +3,9 @@
 import sys
 from PIL import Image, ImageDraw
 src, dst = sys.argv[1], sys.argv[2]
-im = Image.open(src).convert('RGB').crop((0, 4, 2172, 724))
+decal = int(sys.argv[3]) if len(sys.argv) > 3 else 4  # remonte l'image pour que son sol tombe sur celui du jeu (y = 576)
+brut = Image.open(src).convert('RGB')
+im = Image.new('RGB', (brut.width, 720)); im.paste(brut.crop((0, decal, brut.width, min(brut.height, decal + 720))), (0, 0))
 d = ImageDraw.Draw(im); SOL = 578
 haut, bas = (43, 127, 169), (22, 70, 104)
 for y in range(SOL, 720):

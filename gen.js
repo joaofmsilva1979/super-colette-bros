@@ -16,6 +16,10 @@
     };
   }
 
+  // Options du monde en cours : niveau (0 = Metz) et ennemi propre à la ville.
+  // Metz ne tire aucun nombre aléatoire de plus : ses parcours restent ceux de la v1.
+  let OPT = {};
+  function sorteEnnemi(rng, base) { return OPT.special && rng() < 0.4 ? OPT.special : base; }
   function chunkVide() {
     return { sol: new Array(CHUNK).fill(SOL), solides: [], objets: [], ennemis: [], deco: [] };
   }
@@ -47,7 +51,7 @@
     plat(rng, ch, diff) {
       rangeeDeBlocs(rng, ch, entier(rng, 5, 8), entier(rng, 1, 5), SOL - 4);
       if (rng() < 0.6) arcDeGlacons(ch, 13, 4, SOL - 2);
-      if (rng() < 0.35 + diff * 0.5) ch.ennemis.push({ c: entier(rng, 14, 17), sorte: rng() < 0.6 ? 'eau' : 'tisane' });
+      if (rng() < 0.35 + diff * 0.5) ch.ennemis.push({ c: entier(rng, 14, 17), sorte: sorteEnnemi(rng, rng() < 0.6 ? 'eau' : 'tisane') });
       decoAuSol(rng, ch, [2, 11, 18]);
     },
     trou(rng, ch, diff) {
@@ -55,7 +59,7 @@
       for (let c = debut; c < debut + largeur; c++) ch.sol[c] = -1;
       arcDeGlacons(ch, debut - 1, largeur + 2, SOL - 3);
       if (rng() < 0.5) rangeeDeBlocs(rng, ch, 2, entier(rng, 1, 3), SOL - 4);
-      if (rng() < 0.25 + diff * 0.5) ch.ennemis.push({ c: entier(rng, 15, 17), sorte: 'eau' });
+      if (rng() < 0.25 + diff * 0.5) ch.ennemis.push({ c: entier(rng, 15, 17), sorte: sorteEnnemi(rng, 'eau') });
       decoAuSol(rng, ch, [1, 17]);
     },
     marches(rng, ch, diff) {
@@ -65,7 +69,7 @@
       if (haut === 1) for (let c = 6; c < 14; c++) ch.sol[c] = SOL - 1;
       ch.objets.push({ c: 11, r: SOL - haut - 2, sorte: 'verre' }, { c: 12, r: SOL - haut - 2, sorte: 'verre' });
       if (rng() < 0.5) ch.objets.push({ c: 8, r: SOL - 4, sorte: 'citron' });
-      if (rng() < 0.3 + diff * 0.5) ch.ennemis.push({ c: entier(rng, 16, 18), sorte: rng() < 0.5 ? 'eau' : 'tisane' });
+      if (rng() < 0.3 + diff * 0.5) ch.ennemis.push({ c: entier(rng, 16, 18), sorte: sorteEnnemi(rng, rng() < 0.5 ? 'eau' : 'tisane') });
       decoAuSol(rng, ch, [2, 16]);
     },
     tonneaux(rng, ch, diff) {
@@ -73,7 +77,7 @@
       ch.solides.push({ c: 12, r: SOL - 1, t: T.TONNEAU }, { c: 12, r: SOL - 2, t: T.TONNEAU });
       if (rng() < 0.5) ch.solides.push({ c: 13, r: SOL - 1, t: T.TONNEAU });
       ch.objets.push({ c: 6, r: SOL - 3, sorte: 'glacon' }, { c: 12, r: SOL - 4, sorte: 'citron' });
-      if (rng() < 0.35 + diff * 0.5) ch.ennemis.push({ c: 9, sorte: rng() < 0.5 ? 'tisane' : 'eau' });
+      if (rng() < 0.35 + diff * 0.5) ch.ennemis.push({ c: 9, sorte: sorteEnnemi(rng, rng() < 0.5 ? 'tisane' : 'eau') });
       decoAuSol(rng, ch, [2, 17]);
     },
     // Plateforme bonus en hauteur, atteinte depuis un tonneau, loin du trou :
@@ -84,16 +88,18 @@
       ch.objets.push({ c: 8, r: SOL - 5, sorte: 'citron' }, { c: 9, r: SOL - 5, sorte: 'verre' }, { c: 10, r: SOL - 5, sorte: 'verre' });
       const largeur = entier(rng, 2, MAX_TROU);
       for (let c = 13; c < 13 + largeur; c++) ch.sol[c] = -1;
-      if (rng() < 0.2 + diff * 0.4) ch.ennemis.push({ c: 18, sorte: 'eau' });
+      if (rng() < 0.2 + diff * 0.4) ch.ennemis.push({ c: 18, sorte: sorteEnnemi(rng, 'eau') });
       decoAuSol(rng, ch, [2, 18]);
     },
   };
   const POIDS = [['plat', 3], ['trou', 3], ['marches', 2], ['tonneaux', 2], ['plateformes', 2]];
 
   function patronPondere(rng) {
-    let total = 0; for (const [, p] of POIDS) total += p;
+    // chaque ville de plus ajoute un peu de trous
+    const poids = POIDS.map(([nom, p]) => [nom, nom === 'trou' ? p + (OPT.niveau || 0) : p]);
+    let total = 0; for (const [, p] of poids) total += p;
     let x = rng() * total;
-    for (const [nom, p] of POIDS) { x -= p; if (x < 0) return nom; }
+    for (const [nom, p] of poids) { x -= p; if (x < 0) return nom; }
     return 'plat';
   }
 
@@ -115,12 +121,13 @@
   }
 
   function generer(graine, options) {
-    const nbChunks = (options && options.chunks) || 12;
+    OPT = options || {};
+    const nbChunks = OPT.chunks || 12;
     const rng = mulberry32(graine);
     const cols = nbChunks * CHUNK;
     const tiles = new Uint8Array(cols * ROWS);
     const contenus = {};
-    const L = { graine, ville: 'metz', TILE, ROWS, cols, largeur: cols * TILE, tiles, contenus, objets: [], ennemis: [], deco: [] };
+    const L = { graine, ville: OPT.ville || 'metz', TILE, ROWS, cols, largeur: cols * TILE, tiles, contenus, objets: [], ennemis: [], deco: [] };
     const iPassage = Math.floor(nbChunks / 2);
     const patrons = [];
     for (let i = 0; i < nbChunks; i++) {
@@ -132,7 +139,7 @@
       else {
         nom = patronPondere(rng);
         if (nom === patrons[patrons.length - 1] && nom !== 'plat') nom = patronPondere(rng);
-        PATRONS[nom](rng, ch, i / nbChunks);
+        PATRONS[nom](rng, ch, i / nbChunks + (OPT.niveau || 0) * 0.12);
       }
       patrons.push(nom);
       const base = i * CHUNK;

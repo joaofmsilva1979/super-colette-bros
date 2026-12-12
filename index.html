@@ -125,22 +125,28 @@ function agrandir(src, k, sx = 0, sy = 0, sw = src.width, sh = src.height) {
   const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(src, sx, sy, sw, sh, 0, 0, sw * k, sh * k); return c;
 }
 function charger(src) { const i = new Image(); i.src = src; return i; }
-const ATLAS = charger('assets/metz/tuiles.png');
-const FOND = charger('assets/metz/fond.webp');
-let FOND_MIROIR = null;
-let ATLAS_X4 = null;
+// Les villes dans l'ordre de la campagne ; special = ennemi propre à la ville (gen.js)
+const MONDES = [
+  { id: 'metz', ville: 'Metz', special: null },
+  { id: 'paris', ville: 'Paris', special: 'serveur' },
+];
+const A_VENIR = ['Verdun', 'Marseille', 'Bordeaux'];
+MONDES.forEach(m => { m.fond = charger(`assets/${m.id}/fond.webp`); m.atlas = charger(`assets/${m.id}/tuiles.png`); });
+let monde = 0;
 function tuile(t, x, y) {
-  if (!pret(ATLAS)) return;
-  if (!ATLAS_X4) ATLAS_X4 = agrandir(ATLAS, PX);
-  ctx.drawImage(ATLAS_X4, t * TILE, 0, TILE, TILE, Math.round(x), Math.round(y), TILE, TILE);
+  const m = MONDES[monde];
+  if (!pret(m.atlas)) return;
+  if (!m.atlasX4) m.atlasX4 = agrandir(m.atlas, PX);
+  ctx.drawImage(m.atlasX4, t * TILE, 0, TILE, TILE, Math.round(x), Math.round(y), TILE, TILE);
 }
 // Le fond alterne endroit / miroir : le raccord gauche-droite tombe toujours juste
 function dessinerFond(decal) {
-  if (!pret(FOND)) { ctx.fillStyle = '#4aa3e6'; ctx.fillRect(0, 0, W, H); return; }
-  if (!FOND_MIROIR) FOND_MIROIR = toile(FOND.naturalWidth, H, g => { g.translate(FOND.naturalWidth, 0); g.scale(-1, 1); g.drawImage(FOND, 0, 0); }, 1);
-  const p = FOND.naturalWidth, o = Math.round(decal);
+  const m = MONDES[monde], F = m.fond;
+  if (!pret(F)) { ctx.fillStyle = '#4aa3e6'; ctx.fillRect(0, 0, W, H); return; }
+  if (!m.miroir) m.miroir = toile(F.naturalWidth, H, g => { g.translate(F.naturalWidth, 0); g.scale(-1, 1); g.drawImage(F, 0, 0); }, 1);
+  const p = F.naturalWidth, o = Math.round(decal);
   let k = Math.floor(o / p), x = k * p - o;
-  for (; x < W; x += p, k++) ctx.drawImage(k % 2 ? FOND_MIROIR : FOND, x, 0, p, H);
+  for (; x < W; x += p, k++) ctx.drawImage(k % 2 ? m.miroir : F, x, 0, p, H);
 }
 // Les objets dessinés en vectoriel sont rendus une fois en basse résolution (1 pixel = 4),
 // détourés d'un trait sombre, puis agrandis sans lissage : même grain que les tuiles.
@@ -210,14 +216,27 @@ function yeuxFache(g, x, y) {
 }
 function dessinerEnnemi(e, x, y, t) {
   const f = Math.floor(t * 8) % 2;
-  const s = pixelise('e:' + e.sorte + f, 64, 112, 32, 104, g => spriteEnnemi(g, e.sorte, f ? 5 : -5));
+  const s = pixelise('e:' + e.sorte + f, 112, 140, 48, 132, g => spriteEnnemi(g, e.sorte, f ? 5 : -5));
   ctx.save(); ctx.translate(Math.round(x / PXO) * PXO, Math.round(y / PXO) * PXO);
   if (e.ecrase > 0) ctx.scale(1.3, 0.35);
   if (e.dir > 0) ctx.scale(-1, 1);
   ctx.drawImage(s.c, -s.ox, -s.oy); ctx.restore();
 }
 function spriteEnnemi(g, sorte, pas) {
-  if (sorte === 'eau') {
+  if (sorte === 'serveur') {
+    // serveur parisien pressé : tablier noir, nœud papillon, plateau tenu bien haut
+    g.fillStyle = INK; for (const dx of [-8, 8]) { rondRect(g, dx - 5, -30 + (dx > 0 ? pas : -pas) * 0.6, 10, 30, 3); g.fill(); }
+    rondRect(g, -18, -74, 36, 48, 8); g.fillStyle = '#fbfaf5'; g.fill(); trace(g, 3);
+    g.beginPath(); g.moveTo(-15, -50); g.lineTo(15, -50); g.lineTo(17, -20); g.lineTo(-17, -20); g.closePath(); g.fillStyle = '#23232a'; g.fill(); trace(g, 2);
+    g.beginPath(); g.arc(0, -90, 17, 0, Math.PI * 2); g.fillStyle = '#f2c9a0'; g.fill(); trace(g, 3);
+    g.fillStyle = INK; g.beginPath(); g.ellipse(0, -104, 16, 6, 0, Math.PI, 0); g.fill();
+    yeuxFache(g, 0, -92);
+    g.fillStyle = INK; g.beginPath(); g.ellipse(-6, -82, 7, 3, 0.2, 0, Math.PI * 2); g.ellipse(6, -82, 7, 3, -0.2, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.moveTo(0, -72); g.lineTo(-8, -77); g.lineTo(-8, -67); g.closePath(); g.moveTo(0, -72); g.lineTo(8, -77); g.lineTo(8, -67); g.closePath(); g.fillStyle = '#c0302a'; g.fill();
+    g.strokeStyle = INK; g.lineWidth = 5; g.beginPath(); g.moveTo(16, -68); g.lineTo(26, -100); g.stroke();
+    rondRect(g, 6, -106, 40, 6, 2); g.fillStyle = '#c9ccd4'; g.fill(); trace(g, 2);
+    rondRect(g, 20, -124, 12, 18, 2); g.fillStyle = JAUNE; g.fill(); trace(g, 2);
+  } else if (sorte === 'eau') {
     g.fillStyle = '#2b5fa8'; for (const dx of [-8, 8]) { rondRect(g, dx - 5, -10 + (dx > 0 ? pas : -pas) * 0.4, 10, 12, 3); g.fill(); }
     g.beginPath(); g.moveTo(-6, -78); g.lineTo(6, -78); g.lineTo(6, -66); g.quadraticCurveTo(20, -58, 20, -42); g.lineTo(20, -8); g.quadraticCurveTo(20, -4, 16, -4); g.lineTo(-16, -4); g.quadraticCurveTo(-20, -4, -20, -8); g.lineTo(-20, -42); g.quadraticCurveTo(-20, -58, -6, -66); g.closePath();
     g.fillStyle = 'rgba(200,232,255,.95)'; g.fill(); trace(g, 3);
@@ -298,22 +317,42 @@ let etat = 'titre', jeu = null, tTitre = 0;
 const COLETTE = { w: 46, h: 104 };
 const PHYS = { vitesse: 310, accelSol: 2200, accelAir: 1500, frein: 2600, gravite: 2100, saut: 1020, sautCoupe: 420, chuteMax: 1200, coyote: 0.1, tampon: 0.16 };
 
-function nouvellePartie() {
+// Ville la plus loin atteinte, gardée sur le téléphone ; ?monde=paris pour tester une ville directement
+let progression = Math.min(MONDES.length - 1, STOCK.lire('scb-ville', 0));
+const PARAM_MONDE = MONDES.findIndex(m => m.id === new URLSearchParams(location.search).get('monde'));
+if (PARAM_MONDE >= 0) progression = PARAM_MONDE;
+function nouvellePartie(idx = progression, garde = null) {
   const p = new URLSearchParams(location.search);
   const graine = p.has('graine') ? Number(p.get('graine')) : (Date.now() % 1e9);
-  const L = G.genererValide(graine);
+  monde = idx;
+  if (idx > progression || PARAM_MONDE < 0) { progression = Math.max(progression, idx); STOCK.ecrire('scb-ville', progression); }
+  const M = MONDES[idx];
+  const L = G.genererValide(graine, { ville: M.id, niveau: idx, special: M.special });
   const solY = c => G.surface(L, c) * TILE;
   jeu = {
-    L, t: 0, score: 0, vies: 3, bouteilles: 0,
+    L, monde: idx, t: 0, score: garde ? garde.score : 0, vies: garde ? garde.vies : 3, bouteilles: garde ? garde.bouteilles : 0,
     pris: new Set(), etats: {}, bosses: {},
     objets: L.objets.map(o => ({ ...o, x: o.c * TILE + 32, y: o.r * TILE + 32 })),
-    ennemis: L.ennemis.map(e => ({ ...e, x: e.c * TILE + 32, y: solY(e.c), vx: 0, vy: 0, w: e.sorte === 'eau' ? 38 : 44, h: e.sorte === 'eau' ? 80 : 52, dir: -1, mort: false, ecrase: 0, sautT: 1 + Math.random() })),
+    ennemis: L.ennemis.map(e => ({ ...e, x: e.c * TILE + 32, y: solY(e.c), vx: 0, vy: 0, w: { eau: 38, tisane: 44, serveur: 40 }[e.sorte], h: { eau: 80, tisane: 52, serveur: 108 }[e.sorte], dir: -1, mort: false, ecrase: 0, sautT: 1 + Math.random() })),
     pop: [], particules: [], bulle: null, combo: {}, doree: 0,
     passageAtteint: false, reapparition: { x: L.depart.c * TILE + 32, y: solY(L.depart.c) },
     arriveeX: L.arrivee.c * TILE, camX: 0, fin: 0,
   };
   jeu.c = { x: jeu.reapparition.x, y: jeu.reapparition.y, vx: 0, vy: 0, sol: true, dir: 1, coyote: 0, tampon: 0, invuln: 0, anim: 0, reception: 0, ...COLETTE };
-  dire('Oh bordel, ma Suze !', 2.6);
+  dire(idx === 0 ? 'Oh bordel, ma Suze !' : `${M.ville} ! Elle est forcément là.`, 2.6);
+}
+// Après le bistrot : ville suivante (score, vies et bouteilles gardés), ou retour au titre
+function apresFin() {
+  if (etat === 'victoire' && jeu.monde + 1 < MONDES.length) { nouvellePartie(jeu.monde + 1, jeu); etat = 'jeu'; }
+  else etat = 'titre';
+}
+// Écran titre : « Recommencer à Metz » quand une ville plus loin est débloquée
+const BTN_METZ = () => ({ x: W * 0.6 - 150, y: 600, w: 300, h: 52 });
+function demarrer(p) {
+  const b = BTN_METZ();
+  if (progression > 0 && p && p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h) nouvellePartie(0);
+  else nouvellePartie(progression);
+  etat = 'jeu';
 }
 function dire(texte, duree = 2.2) { jeu.bulle = { texte, t: duree }; }
 
@@ -334,9 +373,9 @@ canvas.addEventListener('pointerdown', e => {
   const p = versJeu(e), ui = UI();
   if (dans(p, ui.son)) { muet = !muet; STOCK.ecrire('scb-muet', muet); return; }
   if (etat === 'jeu' && dans(p, ui.pause)) { etat = 'pause'; return; }
-  if (etat === 'titre') { nouvellePartie(); etat = 'jeu'; return; }
+  if (etat === 'titre') { demarrer(p); return; }
   if (etat === 'pause') { etat = 'jeu'; return; }
-  if ((etat === 'gameover' || etat === 'victoire') && jeu.fin > 1.2) { etat = 'titre'; return; }
+  if ((etat === 'gameover' || etat === 'victoire') && jeu.fin > 1.2) { apresFin(); return; }
   if (etat !== 'jeu') return;
   const z = zone(p); pointeurs.set(e.pointerId, z);
   if (z === 'saut') sautAppui = true;
@@ -356,13 +395,13 @@ addEventListener('keydown', e => {
   else if (k === 'ArrowRight') clavier.droite = true;
   else if (k === 'ArrowUp' || k === ' ') {
     if (!e.repeat) {
-      if (etat === 'titre') { nouvellePartie(); etat = 'jeu'; }
-      else if ((etat === 'gameover' || etat === 'victoire') && jeu.fin > 1.2) etat = 'titre';
+      if (etat === 'titre') demarrer(null);
+      else if ((etat === 'gameover' || etat === 'victoire') && jeu.fin > 1.2) apresFin();
       else sautAppui = true;
     }
     clavier.saut = true;
   } else if (k === 'p' || k === 'P') { if (etat === 'jeu') etat = 'pause'; else if (etat === 'pause') etat = 'jeu'; }
-  else if (k === 'r' || k === 'R') { nouvellePartie(); etat = 'jeu'; }
+  else if (k === 'r' || k === 'R') { nouvellePartie(jeu ? jeu.monde : progression); etat = 'jeu'; }
   else if (k === 'm' || k === 'M') { muet = !muet; STOCK.ecrire('scb-muet', muet); }
   else return;
   e.preventDefault();
@@ -496,7 +535,7 @@ function maj(dt) {
     if (e.ecrase > 0) { e.ecrase -= dt; continue; }
     if (e.mort) continue;
     if (Math.abs(e.x - c.x) > W * 1.1) continue;
-    const v = e.sorte === 'eau' ? 75 : 95;
+    const v = { eau: 75, tisane: 95, serveur: 112 }[e.sorte];
     if (e.sorte === 'tisane') {
       e.sautT -= dt;
       if (e.sol && e.sautT <= 0) { e.vy = -620; e.sautT = 1.3; e.sol = false; }
@@ -523,7 +562,7 @@ function maj(dt) {
     SON.passage(); dire('EH, TU SUZE ?'); particules(c.x, c.y - 140, 14, JAUNE);
   }
   // arrivée au bistrot
-  if (c.x >= J.arriveeX) { etat = 'victoire'; J.fin = 0; J.score += 500 + J.vies * 200; enregistrer(); SON.victoire(); }
+  if (c.x >= J.arriveeX) { etat = 'victoire'; J.fin = 0; J.score += 500 + J.vies * 200; if (!MONDES[J.monde + 1]) enregistrer(); SON.victoire(); }
   // effets
   for (const p of J.particules) { p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; }
   J.particules = J.particules.filter(p => p.t > 0);
@@ -618,7 +657,7 @@ function dessinerHUD() {
   bouteille(ctx, x0 + 8, 96, 0.62, '#9a4a12', IVOIRE);
   texteContour('× ' + J.bouteilles, x0 + 58, 98, 28, IVOIRE, 7);
   texteContour(String(J.score).padStart(6, '0'), W / 2, 44, 34, IVOIRE, 8);
-  texteContour('METZ', W / 2, 88, 22, JAUNE, 6);
+  texteContour(MONDES[J.monde].ville.toUpperCase(), W / 2, 88, 22, JAUNE, 6);
   const ui = UI();
   boutonRond(ui.pause, b => { ctx.fillRect(b.x - 10, b.y - 12, 7, 24); ctx.fillRect(b.x + 3, b.y - 12, 7, 24); });
   boutonRond(ui.son, b => { ctx.beginPath(); ctx.moveTo(b.x - 14, b.y - 6); ctx.lineTo(b.x - 6, b.y - 6); ctx.lineTo(b.x + 4, b.y - 15); ctx.lineTo(b.x + 4, b.y + 15); ctx.lineTo(b.x - 6, b.y + 6); ctx.lineTo(b.x - 14, b.y + 6); ctx.fill(); if (muet) { ctx.lineWidth = 4; ctx.strokeStyle = '#d0342c'; ctx.beginPath(); ctx.moveTo(b.x - 18, b.y - 18); ctx.lineTo(b.x + 16, b.y + 18); ctx.stroke(); } else { ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.beginPath(); ctx.arc(b.x + 6, b.y, 10, -0.8, 0.8); ctx.stroke(); } });
@@ -640,7 +679,7 @@ function logo(x, y) {
   texteContour('BROS.', x + 150, y + 86, 50, IVOIRE, 10);
 }
 function ecranTitre(dt) {
-  tTitre += dt;
+  tTitre += dt; monde = progression;
   dessinerFond(tTitre * 40);
   const dx = Math.round(tTitre * 160 % TILE / PX) * PX;
   for (let x = 0; x < W + TILE; x += TILE) { tuile(T.SOL, x - dx, 576); tuile(T.TERRE, x - dx, 640); tuile(T.TERRE, x - dx, 704); }
@@ -649,7 +688,12 @@ function ecranTitre(dt) {
   rondRect(ctx, cx - 250, 330, 500, 46, 23); ctx.fillStyle = JAUNE; ctx.fill(); trace(ctx, 3);
   ctx.fillStyle = INK; ctx.font = `800 24px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('À la recherche de la Suze perdue', cx, 354);
   dessinerColette('face_01', W * 0.2 + SAFE_L, 576, 1, 0.95);
-  if (Math.floor(tTitre * 2) % 2 === 0) texteContour('Touche l\'écran pour jouer', cx, 450, 34, IVOIRE, 8);
+  const suite = progression > 0 ? `Touche l'écran : continuer à ${MONDES[progression].ville}` : 'Touche l\'écran pour jouer';
+  if (Math.floor(tTitre * 2) % 2 === 0) texteContour(suite, cx, 450, 34, IVOIRE, 8);
+  if (progression > 0) {
+    const b = BTN_METZ(); rondRect(ctx, b.x, b.y, b.w, b.h, 26); ctx.fillStyle = IVOIRE; ctx.fill(); trace(ctx, 3);
+    ctx.fillStyle = INK; ctx.font = `800 22px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Recommencer à Metz', b.x + b.w / 2, b.y + b.h / 2 + 1);
+  }
   if (records.length) {
     texteContour('Meilleurs scores', cx, 520, 22, JAUNE, 6);
     texteContour(records.slice(0, 3).map(r => r.score).join('   ·   '), cx, 558, 24, IVOIRE, 6);
@@ -662,16 +706,18 @@ function ecranFin() {
   if (etat === 'victoire') {
     dessinerColette('victoire_01', W / 2 - 300, 560, 1, 1.5);
     texteContour('Millésime exceptionnel !', W / 2 + 120, 170, 54, JAUNE, 10);
-    texteContour('Colette a traversé Metz', W / 2 + 120, 245, 30, IVOIRE, 7);
+    texteContour('Colette a traversé ' + MONDES[jeu.monde].ville, W / 2 + 120, 245, 30, IVOIRE, 7);
     texteContour('Score : ' + jeu.score + '   ·   Suze : ' + jeu.bouteilles, W / 2 + 120, 320, 34, IVOIRE, 8);
-    texteContour('Prochain arrêt : Paris… bientôt', W / 2 + 120, 395, 28, IVOIRE, 7);
+    const prochaine = MONDES[jeu.monde + 1];
+    texteContour(prochaine ? `Prochain arrêt : ${prochaine.ville} !` : `Prochain arrêt : ${A_VENIR[0]}… bientôt`, W / 2 + 120, 395, 28, IVOIRE, 7);
   } else {
     dessinerColette('perte_01', W / 2 - 300, 520, 1, 1.5);
     texteContour('L\'apéro est terminé.', W / 2 + 120, 200, 56, JAUNE, 10);
     texteContour('Enfin, théoriquement.', W / 2 + 120, 270, 36, IVOIRE, 8);
     texteContour('Score : ' + jeu.score, W / 2 + 120, 350, 34, IVOIRE, 8);
   }
-  if (jeu.fin > 1.2 && Math.floor(jeu.fin * 2) % 2 === 0) texteContour('Touche l\'écran pour rejouer', W / 2 + 120, 480, 32, IVOIRE, 8);
+  const action = etat === 'victoire' && MONDES[jeu.monde + 1] ? 'Touche l\'écran pour continuer' : 'Touche l\'écran pour revenir au début';
+  if (jeu.fin > 1.2 && Math.floor(jeu.fin * 2) % 2 === 0) texteContour(action, W / 2 + 120, 480, 32, IVOIRE, 8);
 }
 
 let dernier = performance.now(), reste = 0;

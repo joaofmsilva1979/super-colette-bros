@@ -1,8 +1,10 @@
 // Réseau d'abord : chaque mise en ligne arrive tout de suite ; le cache ne sert que hors connexion
-const CACHE = 'colette-v4';
+const CACHE = 'colette-v5';
 const FILES = ['./', './index.html', './gen.js', './manifest.webmanifest',
   './assets/metz/fond.webp',
   './assets/metz/tuiles.png',
+  './assets/paris/fond.webp',
+  './assets/paris/tuiles.png',
   './assets/colette/colette_bonus_01.png',
   './assets/colette/colette_course_01.png',
   './assets/colette/colette_course_02.png',

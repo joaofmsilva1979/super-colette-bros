@@ -12,6 +12,10 @@ C = {k: H(v) for k, v in dict(
     p1='#e8e419', p2='#95c949', p3='#4f870f', pd1='#cf7e0f', pd2='#c6610e', pd3='#83350d', po='#230f06',
     n1='#e8cb85', n2='#d76d0b', n3='#a8520a', n4='#63280d', n5='#18151c', n6='#87644b',
 ).items()}
+# Palette d'une autre ville : JSON {clé: couleur} en 2e argument
+if len(sys.argv) > 2:
+    import json
+    C.update({k: H(v) for k, v in json.loads(sys.argv[2]).items()})
 def tuile(f):
     im = Image.new('RGBA', (16, 16), (0, 0, 0, 0)); px = im.load()
     for y in range(16):

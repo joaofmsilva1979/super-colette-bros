@@ -8,23 +8,25 @@
 </head>
 <body>
 <h1>Robot de test</h1>
-<p>Le robot traverse Metz avec la vraie physique du jeu (pas fixe de 1/120 s) : il marche vers la droite et saute devant un trou, un obstacle ou un ennemi. <code>?n=30</code> pour le nombre de graines.</p>
+<p>Le robot traverse une ville (<code>?monde=paris</code>, Metz par défaut) avec la vraie physique du jeu (pas fixe de 1/120 s) : il marche vers la droite et saute devant un trou, un obstacle ou un ennemi. <code>?n=30</code> pour le nombre de graines.</p>
 <pre id="sortie">en cours…</pre>
-<iframe id="jeu" src="../index.html"></iframe>
+<iframe id="jeu"></iframe>
 <script>
 // Le robot s'exécute dans la page du jeu (même origine) pour utiliser exactement son code
 const BOT = `(function (n) {
   function partie(graine) {
     history.replaceState(null, '', '?graine=' + graine);
-    nouvellePartie(); etat = 'jeu';
+    nouvellePartie(Math.max(0, PARAM_MONDE)); etat = 'jeu';
     const c = jeu.c, L = jeu.L; let pas = 0, chutes = 0, touches = 0;
     clavier.droite = true; clavier.saut = true;
     while (etat === 'jeu' && pas < 120 * 180) {
       if (c.sol) {
         const avant = c.x + c.w / 2, rPieds = Math.floor((c.y - 1) / 64), rSol = Math.floor(c.y / 64);
-        let sauter = !G.solide(L, Math.floor((avant + 8) / 64), rSol);
+        // saute devant un vrai trou (aucun sol dans la colonne) ; du haut d'un bloc, il se laisse tomber
+        let sauter = G.surface(L, Math.floor((avant + 8) / 64)) === null;
         for (let x = avant + 1; x < avant + 40; x += 8) { const k = Math.floor(x / 64); if (G.solide(L, k, rPieds) || G.solide(L, k, rPieds - 1)) sauter = true; }
-        if (jeu.ennemis.some(e => !e.mort && e.x > c.x && e.x - c.x < 170 && Math.abs(e.y - c.y) < 40)) sauter = true;
+        // ennemi : saute à environ 0,45 s du contact, selon la vitesse à laquelle il arrive
+        if (jeu.ennemis.some(e => !e.mort && e.x > c.x && e.x - c.x < 60 + (310 + Math.max(0, -e.vx)) * 0.45 && Math.abs(e.y - c.y) < 40)) sauter = true;
         if (sauter) sautAppui = true;
       }
       const v = jeu.vies, basAvant = c.y; maj(1 / 120); pas++;
@@ -38,7 +40,8 @@ const BOT = `(function (n) {
   try { localStorage.removeItem('scb-records'); records = []; } catch (e) {}
   return res;
 })`;
-const n = Number(new URLSearchParams(location.search).get('n') || 30);
+const q = new URLSearchParams(location.search), n = Number(q.get('n') || 30);
+document.getElementById('jeu').src = '../index.html' + (q.get('monde') ? '?monde=' + q.get('monde') : '');
 document.getElementById('jeu').addEventListener('load', () => {
   const w = document.getElementById('jeu').contentWindow;
   setTimeout(() => {

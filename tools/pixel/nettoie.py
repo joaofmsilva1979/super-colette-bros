@@ -24,6 +24,11 @@ for z in spec:
                 nonvert = not (g > r + 12 and g > b)
                 m = z['mode']
                 if c and (m == 'ciel' or (m == 'brun' and brun) or (m == 'jaune' and (jaune or brun)) or (m == 'nonvert' and nonvert)): px[x, y] = c
+    elif z['mode'] == 'motif':
+        # répète une bande verticale propre (façade, fenêtres) sur la zone à effacer
+        sx0, sx1 = z['src']; bande = im.crop((sx0, y0, sx1, y1)); w = sx1 - sx0
+        for x in range(x0, x1, w): im.paste(bande.crop((0, 0, min(w, x1 - x), y1 - y0)), (x, y0))
+        px = im.load()
     else:
         dx, dy = z.get('dx', 0), z.get('dy', 0)
         im.paste(im.crop((x0 + dx, y0 + dy, x1 + dx, y1 + dy)), (x0, y0)); px = im.load()
