@@ -29,13 +29,61 @@
   }
   @keyframes tourne { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
   @media (orientation: portrait) and (max-width: 900px) { #tourne { display: flex; } }
+  /* Écrans en HTML (installation, règles) : texte à taille réelle, défilement si l'écran est petit */
+  .ecran {
+    display: none; position: fixed; inset: 0; z-index: 3; overflow-y: auto;
+    background: #ffb907; color: #2a1a1f; font: 600 1rem/1.4 system-ui, -apple-system, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    box-sizing: border-box;
+  }
+  .ecran.ouvert { display: block; }
+  .ecran .page { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+  .ecran h1 { font-size: clamp(1.5rem, 5vw, 2.2rem); font-weight: 900; margin: 4px 0; line-height: 1.15; }
+  .ecran p { margin: 0; font-size: 1.05rem; }
+  .gros { min-height: 56px; min-width: 220px; padding: 12px 32px; border: 0; border-radius: 28px; background: #2a1a1f; color: #ffb907; font: 900 1.3rem system-ui, sans-serif; cursor: pointer; }
+  .discret { min-height: 48px; padding: 8px 20px; border: 0; background: none; color: #2a1a1f; font: 700 1rem system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
+  .atouts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .atouts span { background: #fff6e0; border-radius: 16px; padding: 6px 14px; font-weight: 800; }
+  .etapes { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .etape { background: #fff6e0; border-radius: 18px; padding: 12px 16px; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 1.1rem; font-weight: 800; max-width: 330px; }
+  .etape b.n { flex: none; width: 40px; height: 40px; border-radius: 20px; background: #2a1a1f; color: #ffb907; display: grid; place-items: center; font-size: 1.3rem; }
+  .etape svg { flex: none; }
+  #regles-liste { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px; width: 100%; }
+  #regles .page { max-width: 980px; }
+  .regle { display: flex; align-items: center; gap: 12px; background: #fff6e0; border-radius: 16px; padding: 6px 12px; text-align: left; width: 100%; box-sizing: border-box; font-size: 1.05rem; }
+  .regle img { flex: none; width: 48px; height: 48px; object-fit: contain; image-rendering: pixelated; }
+  #ordi { display: none; position: fixed; z-index: 1; left: max(16px, env(safe-area-inset-left)); top: 16px; background: #fff6e0; color: #2a1a1f; border: 3px solid #2a1a1f; border-radius: 18px; padding: 12px; gap: 12px; align-items: center; max-width: 380px; font: 700 0.95rem/1.35 system-ui, sans-serif; }
+  #ordi.ouvert { display: flex; }
+  #ordi img { width: 120px; height: 120px; image-rendering: pixelated; }
 </style>
 </head>
 <body>
 <canvas id="jeu" role="img" aria-label="Jeu : Colette traverse Metz à la recherche de sa Suze"></canvas>
 <div id="safe"></div>
 <div id="tourne"><div class="tel"></div>Tourne ton téléphone<br>pour jouer avec Colette</div>
-<script src="gen.js"></script>
+<div id="installer" class="ecran" role="dialog" aria-labelledby="installer-titre"><div class="page">
+  <img src="icons/icon-192.png" alt="" width="72" height="72" style="border-radius:16px">
+  <h1 id="installer-titre">Installe Colette comme une vraie app</h1>
+  <div class="atouts"><span>Plein écran</span><span>Plus fluide</span><span>Sans barre du navigateur</span><span>Hors connexion</span></div>
+  <div id="installer-ios" class="etapes">
+    <div class="etape"><b class="n">1</b><span>Touche le bouton Partager</span>
+      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M13 16h-4v20h22V16h-4" fill="none" stroke="#2a1a1f" stroke-width="3"/><path d="M20 4v20M13 11l7-7 7 7" fill="none" stroke="#2a1a1f" stroke-width="3"/></svg></div>
+    <div class="etape"><b class="n">2</b><span>Choisis « Sur l'écran d'accueil »</span>
+      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="6" width="28" height="28" rx="7" fill="none" stroke="#2a1a1f" stroke-width="3"/><path d="M20 13v14M13 20h14" stroke="#2a1a1f" stroke-width="3"/></svg></div>
+  </div>
+  <button id="installer-bouton" class="gros" type="button">Installer le jeu</button>
+  <p id="installer-menu">Ouvre le menu ⋮ du navigateur, puis « Installer l'application ».</p>
+  <p>Ensuite, lance Colette depuis son icône.</p>
+  <button id="installer-passer" class="discret" type="button">Jouer quand même dans le navigateur</button>
+</div></div>
+<div id="regles" class="ecran" role="dialog" aria-labelledby="regles-titre"><div class="page">
+  <h1 id="regles-titre">Comment jouer</h1>
+  <div id="regles-liste"></div>
+  <button id="regles-ok" class="gros" type="button">C'est parti !</button>
+</div></div>
+<div id="ordi"><img src="assets/qr.png" alt="QR code vers le jeu"><div><b>Fait pour le téléphone.</b><br>Scanne pour jouer, puis installe-le comme une app.<br><br>Ici : ← → pour marcher, espace pour sauter.</div></div>
+<!-- numéro à monter avec le cache de sw.js : sinon le navigateur peut garder un ancien générateur -->
+<script src="gen.js?v=8"></script>
 <script>
 'use strict';
 const G = globalThis.SCBGen;
@@ -211,6 +259,15 @@ function dessinerObjet(sorte, x, y, t) {
 function spriteObjet(g, sorte) {
   if (sorte === 'suze') bouteille(g, 0, 0, 0.8, '#9a4a12', IVOIRE);
   else if (sorte === 'doree') { bouteille(g, 0, 0, 0.85, '#ffd23f', '#fff'); }
+  else if (sorte === 'carafe') {
+    // carafe en verre remplie de Suze : col fin, panse ronde, bouchon
+    g.beginPath(); g.moveTo(-6, -34); g.lineTo(6, -34); g.lineTo(6, -16); g.quadraticCurveTo(22, -6, 22, 14); g.quadraticCurveTo(22, 34, 0, 34); g.quadraticCurveTo(-22, 34, -22, 14); g.quadraticCurveTo(-22, -6, -6, -16); g.closePath();
+    g.fillStyle = 'rgba(225,245,255,.85)'; g.fill();
+    g.save(); g.clip(); g.fillStyle = JAUNE; g.fillRect(-24, 2, 48, 34); g.fillStyle = ORANGE; g.fillRect(-24, 22, 48, 14); g.restore();
+    g.beginPath(); g.moveTo(-6, -34); g.lineTo(6, -34); g.lineTo(6, -16); g.quadraticCurveTo(22, -6, 22, 14); g.quadraticCurveTo(22, 34, 0, 34); g.quadraticCurveTo(-22, 34, -22, 14); g.quadraticCurveTo(-22, -6, -6, -16); g.closePath(); trace(g, 2.5);
+    rondRect(g, -8, -42, 16, 9, 3); g.fillStyle = '#9a4a12'; g.fill(); trace(g, 2);
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.fillRect(-15, 0, 4, 14);
+  }
   else if (sorte === 'verre') {
     g.beginPath(); g.moveTo(-14, -18); g.lineTo(14, -18); g.lineTo(11, 18); g.lineTo(-11, 18); g.closePath(); g.fillStyle = 'rgba(220,240,255,.8)'; g.fill();
     g.beginPath(); g.moveTo(-13, -6); g.lineTo(13, -6); g.lineTo(11, 18); g.lineTo(-11, 18); g.closePath(); g.fillStyle = JAUNE; g.fill();
@@ -338,6 +395,60 @@ const COLETTE = { w: 46, h: 104 };
 const PHYS = { vitesse: 310, accelSol: 2200, accelAir: 1500, frein: 2600, gravite: 2100, saut: 1020, sautCoupe: 420, chuteMax: 1200, coyote: 0.1, tampon: 0.16 };
 
 // Ville la plus loin atteinte, gardée sur le téléphone ; ?monde=paris pour tester une ville directement
+const PARAMS = new URLSearchParams(location.search);
+
+// ---------- Téléphone d'abord : installation, règles, message sur ordinateur ----------
+// ?installer=ios ou ?installer=android force l'écran d'installation (captures de test)
+const FORCE_INSTALL = PARAMS.get('installer');
+const INSTALLE = matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const TACTILE = matchMedia('(pointer: coarse)').matches;
+const IOS = FORCE_INSTALL ? FORCE_INSTALL === 'ios' : /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let inviteInstall = null;
+const $ = id => document.getElementById(id);
+function majInstaller() {
+  $('installer-ios').style.display = IOS ? '' : 'none';
+  $('installer-bouton').style.display = !IOS && (inviteInstall || FORCE_INSTALL === 'android') ? '' : 'none';
+  $('installer-menu').style.display = !IOS && !inviteInstall && FORCE_INSTALL !== 'android' ? '' : 'none';
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); inviteInstall = e; majInstaller(); });
+addEventListener('appinstalled', () => $('installer').classList.remove('ouvert'));
+$('installer-bouton').addEventListener('click', async () => {
+  if (!inviteInstall) return;
+  inviteInstall.prompt();
+  const choix = await inviteInstall.userChoice; inviteInstall = null;
+  if (choix.outcome === 'accepted') $('installer').classList.remove('ouvert'); else majInstaller();
+});
+$('installer-passer').addEventListener('click', () => $('installer').classList.remove('ouvert'));
+// Dans le navigateur d'un téléphone, l'invitation s'affiche à chaque lancement ; jamais dans l'app installée
+if (FORCE_INSTALL || (TACTILE && !INSTALLE && !PARAMS.has('graine'))) { majInstaller(); $('installer').classList.add('ouvert'); }
+
+let apresRegles = null;
+function icone(c) { return c && c.toDataURL ? c.toDataURL() : ''; }
+function ouvrirRegles(suite = null) {
+  apresRegles = suite;
+  const sprite = (cle, w, h, ox, oy, f) => icone(pixelise(cle, w, h, ox, oy, f).c);
+  const bloc = (() => { const m = MONDES[monde]; if (!m.atlasX4) return ''; const c = document.createElement('canvas'); c.width = c.height = TILE; c.getContext('2d').drawImage(m.atlasX4, T.CAPSULE * TILE, 0, TILE, TILE, 0, 0, TILE, TILE); return icone(c); })();
+  const lignes = [
+    [icone(IMG.marche_01), "<b>Va jusqu'au bistrot</b>, tout à droite. ◀ ▶ pour marcher, touche la moitié droite de l'écran pour sauter."],
+    [sprite('e:eau0', 112, 140, 48, 132, g => spriteEnnemi(g, 'eau', -5)), "<b>Saute sur</b> l'eau plate, la tisane et les serveurs. Les toucher coûte une vie."],
+    [bloc, "<b>Cogne les blocs</b> par en dessous : ils cachent des surprises."],
+    [sprite('o:suze', 64, 96, 32, 48, g => spriteObjet(g, 'suze')), "<b>Ramasse la Suze.</b> Suze + citron + glaçon d'affilée = Suze Tonic, +300."],
+    [sprite('o:carafe', 64, 96, 32, 48, g => spriteObjet(g, 'carafe')), "<b>La carafe te fait grandir</b> : tu casses les caisses en bois, et un coup ne fait que te rapetisser."],
+  ];
+  $('regles-liste').innerHTML = lignes.map(([src, txt]) => `<div class="regle"><img src="${src}" alt="">${'<span>' + txt + '</span>'}</div>`).join('');
+  $('regles').classList.add('ouvert'); $('regles').scrollTop = 0; $('regles-ok').focus({ preventScroll: true });
+}
+$('regles-ok').addEventListener('click', () => {
+  STOCK.ecrire('scb-regles', true); $('regles').classList.remove('ouvert');
+  const suite = apresRegles; apresRegles = null; if (suite) suite();
+});
+// Sur ordinateur, l'écran titre rappelle que le jeu est fait pour le téléphone (QR code)
+let ordiVisible = false;
+function majOrdi() {
+  const v = !TACTILE && etat === 'titre';
+  if (v !== ordiVisible) { ordiVisible = v; $('ordi').classList.toggle('ouvert', v); }
+}
+
 let progression = Math.min(MONDES.length - 1, STOCK.lire('scb-ville', 0));
 const PARAM_MONDE = MONDES.findIndex(m => m.id === new URLSearchParams(location.search).get('monde'));
 if (PARAM_MONDE >= 0) progression = PARAM_MONDE;
@@ -350,7 +461,7 @@ function nouvellePartie(idx = progression, garde = null) {
   const L = G.genererValide(graine, { ville: M.id, niveau: idx, special: M.special });
   const solY = c => G.surface(L, c) * TILE;
   jeu = {
-    L, monde: idx, t: 0, score: garde ? garde.score : 0, vies: garde ? garde.vies : 3, bouteilles: garde ? garde.bouteilles : 0,
+    L, monde: idx, grand: false, croissance: 0, t: 0, score: garde ? garde.score : 0, vies: garde ? garde.vies : 3, bouteilles: garde ? garde.bouteilles : 0,
     pris: new Set(), etats: {}, bosses: {},
     objets: L.objets.map(o => ({ ...o, x: o.c * TILE + 32, y: o.r * TILE + 32 })),
     ennemis: L.ennemis.map(e => ({ ...e, x: e.c * TILE + 32, y: solY(e.c), vx: 0, vy: 0, w: { eau: 38, tisane: 44, serveur: 40 }[e.sorte], h: { eau: 80, tisane: 52, serveur: 108 }[e.sorte], dir: -1, mort: false, ecrase: 0, sautT: 1 + Math.random() })),
@@ -359,13 +470,14 @@ function nouvellePartie(idx = progression, garde = null) {
     arriveeX: L.arrivee.c * TILE, camX: 0, fin: 0,
   };
   jeu.c = { x: jeu.reapparition.x, y: jeu.reapparition.y, vx: 0, vy: 0, sol: true, dir: 1, coyote: 0, tampon: 0, invuln: 0, anim: 0, reception: 0, ...COLETTE };
+  if (garde && garde.grand) { jeu.grand = true; jeu.c.w = GRANDE.w; jeu.c.h = GRANDE.h; }
   prechauffer(L);
   dire(idx === 0 ? 'Oh bordel, ma Suze !' : `${M.ville} ! Elle est forcément là.`, 2.6);
 }
 function prechauffer(L) {
   for (const d of L.deco) for (const ouvert of d.sorte === 'parasol' ? [false, true] : [false]) dessinerDeco(d, -9999, -9999, ouvert);
   for (const o of L.objets) dessinerObjet(o.sorte, -9999, -9999, 0);
-  for (const s of ['suze', 'doree', 'verre', 'glacon', 'citron', 'cacahuete']) dessinerObjet(s, -9999, -9999, 0);
+  for (const s of ['suze', 'doree', 'verre', 'glacon', 'citron', 'cacahuete', 'carafe']) dessinerObjet(s, -9999, -9999, 0);
   for (const e of L.ennemis) for (const t of [0, 0.13]) dessinerEnnemi({ ...e, ecrase: 0, dir: -1 }, -9999, -9999, t);
   tuile(1, -9999, -9999); dessinerFond(0);
   halo(44, 'rgba(255,243,160,.75)'); halo(110, 'rgba(255,225,74,.7)');
@@ -376,12 +488,12 @@ function apresFin() {
   else etat = 'titre';
 }
 // Écran titre : « Recommencer à Metz » quand une ville plus loin est débloquée
-const BTN_METZ = () => ({ x: W * 0.6 - 150, y: 600, w: 300, h: 52 });
+const BTN_METZ = () => ({ x: W * 0.6 - 210, y: 596, w: 420, h: 100 });
 function demarrer(p) {
   const b = BTN_METZ();
-  if (progression > 0 && p && p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h) nouvellePartie(0);
-  else nouvellePartie(progression);
-  etat = 'jeu';
+  const idx = progression > 0 && p && p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h ? 0 : progression;
+  if (!STOCK.lire('scb-regles', false) && !PARAMS.has('graine')) { ouvrirRegles(() => { nouvellePartie(idx); etat = 'jeu'; }); return; }
+  nouvellePartie(idx); etat = 'jeu';
 }
 function dire(texte, duree = 2.2) { jeu.bulle = { texte, t: duree }; }
 
@@ -390,7 +502,8 @@ const clavier = { gauche: false, droite: false, saut: false };
 const pointeurs = new Map();
 let sautAppui = false;
 const BTN = () => ({ g: { x: SAFE_L + 95, y: 625, r: 62 }, d: { x: SAFE_L + 245, y: 625, r: 62 } });
-const UI = () => ({ pause: { x: W - SAFE_R - 60, y: 52, r: 32 }, son: { x: W - SAFE_R - 135, y: 52, r: 32 } });
+// r = 52 : 104 unités de jeu = 46 px CSS sur le plus petit téléphone visé (568 × 320) ; Apple demande 44
+const UI = () => ({ pause: { x: W - SAFE_R - 66, y: 64, r: 52 }, son: { x: W - SAFE_R - 186, y: 64, r: 52 }, aide: { x: W - SAFE_R - 306, y: 64, r: 52 } });
 function versJeu(e) { return { x: (e.clientX - offX) / ech, y: (e.clientY - offY) / ech }; }
 function zone(p) {
   if (p.x < W * 0.42) return p.x < SAFE_L + 170 ? 'gauche' : 'droite';
@@ -402,6 +515,7 @@ canvas.addEventListener('pointerdown', e => {
   const p = versJeu(e), ui = UI();
   if (dans(p, ui.son)) { muet = !muet; STOCK.ecrire('scb-muet', muet); return; }
   if (etat === 'jeu' && dans(p, ui.pause)) { etat = 'pause'; return; }
+  if (etat === 'titre' && dans(p, ui.aide)) { ouvrirRegles(); return; }
   if (etat === 'titre') { demarrer(p); return; }
   if (etat === 'pause') { etat = 'jeu'; return; }
   if ((etat === 'gameover' || etat === 'victoire') && jeu.fin > 1.2) { apresFin(); return; }
@@ -418,6 +532,8 @@ canvas.addEventListener('pointermove', e => {
 const lacher = e => pointeurs.delete(e.pointerId);
 canvas.addEventListener('pointerup', lacher); canvas.addEventListener('pointercancel', lacher);
 addEventListener('keydown', e => {
+  // écran HTML ouvert : le clavier sert à ses boutons, pas au jeu derrière
+  if (document.querySelector('.ecran.ouvert')) return;
   audio();
   const k = e.key;
   if (k === 'ArrowLeft') clavier.gauche = true;
@@ -479,7 +595,7 @@ function bougerY(e, dy) {
 function particules(x, y, n, coul, force = 220) {
   for (let k = 0; k < n; k++) { const a = Math.random() * Math.PI * 2; jeu.particules.push({ x, y, vx: Math.cos(a) * force * Math.random(), vy: Math.sin(a) * force * Math.random() - 120, t: 0.5 + Math.random() * 0.3, coul }); }
 }
-const POINTS = { suze: 100, verre: 20, glacon: 10, citron: 50, cacahuete: 0, doree: 0 };
+const POINTS = { suze: 100, verre: 20, glacon: 10, citron: 50, cacahuete: 0, doree: 0, carafe: 0 };
 function ramasser(sorte, x, y) {
   jeu.score += POINTS[sorte];
   if (POINTS[sorte]) jeu.pop.push({ x, y, t: 0.9, texte: '+' + POINTS[sorte] });
@@ -489,6 +605,7 @@ function ramasser(sorte, x, y) {
   else if (sorte === 'citron') SON.verre();
   else if (sorte === 'cacahuete') { jeu.vies = Math.min(5, jeu.vies + 1); SON.vie(); jeu.pop.push({ x, y, t: 1.2, texte: '+1 vie' }); }
   else if (sorte === 'doree') { jeu.doree = 8; SON.tonic(); dire('Millésime exceptionnel !'); }
+  else if (sorte === 'carafe') grandir(x, y);
   particules(x, y, 8, sorte === 'glacon' ? '#c9ecff' : JAUNE, 160);
   // Combo Suze Tonic : la recette du dos de la bouteille (Suze, citron, glaçons)
   if (['suze', 'citron', 'glacon'].includes(sorte)) {
@@ -498,6 +615,27 @@ function ramasser(sorte, x, y) {
       jeu.pop.push({ x, y: y - 40, t: 1.6, texte: 'SUZE TONIC ! +300', gros: true });
     }
   }
+}
+// La carafe de Suze fait grandir Colette ; touchée grande, elle rapetisse au lieu de perdre une vie
+const GRANDE = { w: 56, h: 135, ech: 1.3 };
+function grandir(x, y) {
+  const c = jeu.c;
+  if (jeu.grand) { jeu.score += 200; jeu.pop.push({ x, y, t: 0.9, texte: '+200' }); SON.vie(); return; }
+  jeu.grand = true; jeu.croissance = 0.6; c.w = GRANDE.w; c.h = GRANDE.h;
+  SON.vie(); dire('Une carafe entière ! Je suis au top.'); particules(c.x, c.y - 70, 14, JAUNE);
+}
+function rapetisser() {
+  const c = jeu.c;
+  jeu.grand = false; jeu.croissance = 0.6; c.w = COLETTE.w; c.h = COLETTE.h; c.invuln = 1.8;
+  SON.aie(); dire('Ouf, juste une gorgée de moins.', 1.8);
+}
+function casserCaisse(c, r) {
+  const L = jeu.L, i = r * L.cols + c;
+  L.tiles[i] = T.VIDE; delete jeu.bosses[i];
+  jeu.score += 50; SON.ecrase();
+  jeu.pop.push({ x: c * TILE + 32, y: r * TILE, t: 0.8, texte: '+50' });
+  particules(c * TILE + 32, r * TILE + 32, 16, '#d98a35', 300); particules(c * TILE + 32, r * TILE + 32, 6, '#6e3812', 260);
+  for (const e of jeu.ennemis) if (!e.mort && Math.abs(e.x - (c * TILE + 32)) < 40 && Math.abs(e.y - r * TILE) < 4) { e.mort = true; e.ecrase = 0.5; jeu.score += 50; }
 }
 function cognerBloc(c, r) {
   const L = jeu.L, i = r * L.cols + c, t = L.tiles[i];
@@ -516,7 +654,7 @@ function perdreVie(cause) {
   jeu.vies--; SON.aie();
   if (jeu.vies <= 0) { etat = 'gameover'; jeu.fin = 0; enregistrer(); return; }
   if (cause === 'chute') {
-    const c = jeu.c; c.x = jeu.reapparition.x; c.y = jeu.reapparition.y; c.vx = 0; c.vy = 0;
+    const c = jeu.c; jeu.grand = false; c.w = COLETTE.w; c.h = COLETTE.h; c.x = jeu.reapparition.x; c.y = jeu.reapparition.y; c.vx = 0; c.vy = 0;
     dire('On ne va quand même pas s\'arrêter là.', 2.6);
   } else dire('Aïe ! Ça pique, l\'eau plate.', 1.8);
   jeu.c.invuln = 1.8;
@@ -547,9 +685,13 @@ function maj(dt) {
   bougerX(c, c.vx * dt);
   c.sol = false;
   const coup = bougerY(c, c.vy * dt);
-  if (coup) { const t = J.L.tiles[coup.r * J.L.cols + coup.c]; if (t === T.CAPSULE || t === T.BRIQUE || t === T.CAPSULE_VIDE) cognerBloc(coup.c, coup.r); }
+  if (coup) {
+    const t = J.L.tiles[coup.r * J.L.cols + coup.c];
+    if (t === T.CAISSE && J.grand) casserCaisse(coup.c, coup.r);
+    else if (t === T.CAPSULE || t === T.BRIQUE || t === T.CAPSULE_VIDE || t === T.CAISSE) cognerBloc(coup.c, coup.r);
+  }
   if (c.sol && !etaitAuSol) { c.reception = 0.1; particules(c.x, c.y, 5, '#e8dcc0', 90); }
-  c.reception -= dt; c.invuln -= dt; J.doree -= dt;
+  c.reception -= dt; c.invuln -= dt; J.doree -= dt; J.croissance -= dt;
   c.x = Math.max(c.w / 2, c.x);
   if (c.y - c.h > H + 40) { perdreVie('chute'); return; }
   c.anim += Math.abs(c.vx) * dt;
@@ -583,7 +725,7 @@ function maj(dt) {
     if (c.vy > 0 && basAvant <= e.y - e.h + 26) {
       e.mort = true; e.ecrase = 0.5; c.vy = k.s ? -820 : -560; J.score += 50; SON.ecrase();
       J.pop.push({ x: e.x, y: e.y - e.h, t: 0.8, texte: '+50' }); particules(e.x, e.y - 20, 8, '#fff');
-    } else if (c.invuln <= 0) { perdreVie('ennemi'); if (etat !== 'jeu') return; c.vy = -380; c.vx = (c.x < e.x ? -1 : 1) * 260; }
+    } else if (c.invuln <= 0) { if (J.grand) rapetisser(); else perdreVie('ennemi'); if (etat !== 'jeu') return; c.vy = -380; c.vx = (c.x < e.x ? -1 : 1) * 260; }
   }
   // point de passage
   if (!J.passageAtteint && c.x > J.L.passage.c * TILE) {
@@ -641,7 +783,9 @@ function coeur(x, y, plein) {
 function boutonRond(b, dessin, actif) {
   ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
   ctx.fillStyle = actif ? 'rgba(255,185,7,.85)' : 'rgba(255,246,224,.55)'; ctx.fill(); trace(ctx, 3);
-  ctx.fillStyle = INK; dessin(b);
+  // les pictos sont dessinés pour un bouton de rayon 32 : on les agrandit avec le bouton
+  const k = b.r / 32; ctx.save(); ctx.translate(b.x, b.y); ctx.scale(k, k);
+  ctx.fillStyle = INK; dessin({ x: 0, y: 0, r: 32 }); ctx.restore();
 }
 function dessinerMonde() {
   const J = jeu, L = J.L, cam = Math.round(J.camX);
@@ -673,7 +817,11 @@ function dessinerMonde() {
   const clignote = c.invuln > 0 && Math.floor(J.t * 14) % 2 === 0;
   if (J.doree > 0) ctx.drawImage(halo(110, 'rgba(255,225,74,.7)'), c.x - 110, c.y - c.h / 2 - 110);
   if (etat === 'gameover') dessinerColette('perte_01', c.x, c.y, 1);
-  else if (!clignote) dessinerColette(frameColette(c), c.x, c.y, c.dir);
+  else if (!clignote) {
+    // pendant la transformation, Colette alterne entre les deux tailles, comme dans le jeu de référence
+    const alterne = J.croissance > 0 && Math.floor(J.croissance * 16) % 2 === 0;
+    dessinerColette(frameColette(c), c.x, c.y, c.dir, ECH_COLETTE * ((J.grand !== alterne) ? GRANDE.ech : 1));
+  }
   for (const p of J.particules) { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.fillStyle = p.coul; ctx.fillRect(Math.round(p.x / PXO) * PXO - 4, Math.round(p.y / PXO) * PXO - 4, 8, 8); }
   ctx.globalAlpha = 1;
   ctx.restore();
@@ -721,7 +869,7 @@ function ecranTitre(dt) {
   if (Math.floor(tTitre * 2) % 2 === 0) texteContour(suite, cx, 450, 34, IVOIRE, 8);
   if (progression > 0) {
     const b = BTN_METZ(); rondRect(ctx, b.x, b.y, b.w, b.h, 26); ctx.fillStyle = IVOIRE; ctx.fill(); trace(ctx, 3);
-    ctx.fillStyle = INK; ctx.font = `800 22px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Recommencer à Metz', b.x + b.w / 2, b.y + b.h / 2 + 1);
+    ctx.fillStyle = INK; ctx.font = `800 36px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Recommencer à Metz', b.x + b.w / 2, b.y + b.h / 2 + 1);
   }
   if (records.length) {
     texteContour('Meilleurs scores', cx, 520, 22, JAUNE, 6);
@@ -729,6 +877,7 @@ function ecranTitre(dt) {
   }
   const ui = UI();
   boutonRond(ui.son, b => { ctx.beginPath(); ctx.moveTo(b.x - 14, b.y - 6); ctx.lineTo(b.x - 6, b.y - 6); ctx.lineTo(b.x + 4, b.y - 15); ctx.lineTo(b.x + 4, b.y + 15); ctx.lineTo(b.x - 6, b.y + 6); ctx.lineTo(b.x - 14, b.y + 6); ctx.fill(); if (muet) { ctx.lineWidth = 4; ctx.strokeStyle = '#d0342c'; ctx.beginPath(); ctx.moveTo(b.x - 18, b.y - 18); ctx.lineTo(b.x + 16, b.y + 18); ctx.stroke(); } });
+  boutonRond(ui.aide, b => { ctx.font = `900 34px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('?', b.x, b.y + 2); });
 }
 function ecranFin() {
   voile(0.6);
@@ -753,6 +902,7 @@ let dernier = performance.now(), reste = 0;
 const PAS = 1 / 120;
 function boucle(now) {
   const dt = Math.min(0.1, (now - dernier) / 1000); dernier = now;
+  majOrdi();
   if (etat === 'titre') ecranTitre(dt);
   else {
     if (etat === 'jeu') { reste += dt; while (reste >= PAS && etat === 'jeu') { maj(PAS); reste -= PAS; } }

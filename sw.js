@@ -1,10 +1,11 @@
 // Réseau d'abord : chaque mise en ligne arrive tout de suite ; le cache ne sert que hors connexion
-const CACHE = 'colette-v7';
-const FILES = ['./', './index.html', './gen.js', './manifest.webmanifest',
+const CACHE = 'colette-v8';
+const FILES = ['./', './index.html', './gen.js?v=8', './manifest.webmanifest',
   './assets/metz/fond.webp',
   './assets/metz/tuiles.png',
   './assets/paris/fond.webp',
   './assets/paris/tuiles.png',
+  './assets/qr.png',
   './assets/colette/colette_bonus_01.png',
   './assets/colette/colette_course_01.png',
   './assets/colette/colette_course_02.png',
@@ -34,7 +35,7 @@ const FILES = ['./', './index.html', './gen.js', './manifest.webmanifest',
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -46,7 +47,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request)
+    // no-cache : le navigateur revalide auprès du serveur, sinon il peut servir 10 min un ancien fichier
+    // (nouvelle page + ancien atlas = caisses invisibles)
+    fetch(e.request, { cache: 'no-cache' })
       .then(res => {
         const copy = res.clone();
         caches.open(CACHE).then(c => c.put(e.request, copy));

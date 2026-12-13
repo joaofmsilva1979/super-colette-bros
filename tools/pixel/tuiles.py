@@ -1,5 +1,5 @@
 # Tuiles de Metz en pixel art 16×16 (affichées ×4), palette relevée sur la maquette
-# « Metz Pixel Adventure ». Sortie : assets/metz/tuiles.png, une tuile par code T (1 à 7).
+# « Metz Pixel Adventure ». Sortie : assets/metz/tuiles.png, une tuile par code T (1 à 8).
 import sys
 from PIL import Image
 H = lambda s: tuple(int(s[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
@@ -10,6 +10,7 @@ C = {k: H(v) for k, v in dict(
     j1='#fbdf62', j2='#fcc501', j3='#be7b0e', or1='#f2873a', or2='#e8641b', or3='#a8430e', iv='#fff6e0',
     v1='#c9a46a', v2='#b08d57', v3='#8c6c3c',
     p1='#e8e419', p2='#95c949', p3='#4f870f', pd1='#cf7e0f', pd2='#c6610e', pd3='#83350d', po='#230f06',
+    k1='#f6b45c', k2='#d98a35', k3='#a85c1f', k4='#6e3812',
     n1='#e8cb85', n2='#d76d0b', n3='#a8520a', n4='#63280d', n5='#18151c', n6='#87644b',
 ).items()}
 # Palette d'une autre ville : JSON {clé: couleur} en 2e argument
@@ -82,7 +83,16 @@ def plateforme(x, y):
     if y == pointe + 1 or dx == 0: return 'pd1'
     if y == 14 or dx == 6: return 'pd3'
     return 'pd2'
-tuiles = [lambda x, y: None, sol, terre, brique, capsule, lambda x, y: capsule(x, y, True), tonneau, plateforme]
+def caisse(x, y):
+    # caisse en bois des maquettes : cadre, planches et croix en X
+    if x in (0, 15) or y in (0, 15): return 'o'
+    if x in (1, 14) or y in (1, 14): return 'k1' if (x == 1 or y == 1) else 'k3'
+    if x in (2, 13) or y in (2, 13): return 'k4'
+    d = min(abs(x - y), abs(x + y - 15))
+    if d <= 1: return 'k1'
+    if d == 2: return 'k4'
+    return 'k2' if y % 4 != 3 else 'k3'
+tuiles = [lambda x, y: None, sol, terre, brique, capsule, lambda x, y: capsule(x, y, True), tonneau, plateforme, caisse]
 atlas = Image.new('RGBA', (16 * len(tuiles), 16))
 for i, f in enumerate(tuiles): atlas.paste(tuile(f), (16 * i, 0))
 atlas.save(sys.argv[1])

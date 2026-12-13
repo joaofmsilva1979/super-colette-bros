@@ -3,9 +3,10 @@
 (function (root) {
   'use strict';
   const TILE = 64, ROWS = 12, CHUNK = 20, SOL = 9;
-  const T = { VIDE: 0, SOL: 1, TERRE: 2, BRIQUE: 3, CAPSULE: 4, CAPSULE_VIDE: 5, TONNEAU: 6, PIERRE: 7 };
+  const T = { VIDE: 0, SOL: 1, TERRE: 2, BRIQUE: 3, CAPSULE: 4, CAPSULE_VIDE: 5, TONNEAU: 6, PIERRE: 7, CAISSE: 8 };
   // Limites tirées de la physique de Colette (saut ≈ 250 px de haut, ≈ 300 px de portée) : un trou de 3 tuiles = 192 px
-  const MAX_TROU = 3, MAX_MARCHE = 2, HAUTEUR_COLETTE = 2;
+  // Colette grande (carafe) mesure 135 px : il lui faut 3 tuiles libres sous un plafond
+  const MAX_TROU = 3, MAX_MARCHE = 2, HAUTEUR_COLETTE = 3;
 
   function mulberry32(a) {
     return function () {
@@ -27,13 +28,14 @@
   const pioche = (rng, tab) => tab[Math.floor(rng() * tab.length)];
   function contenuCapsule(rng) {
     const r = rng();
-    return r < 0.6 ? 'suze' : r < 0.8 ? 'citron' : r < 0.9 ? 'cacahuete' : 'doree';
+    return r < 0.5 ? 'suze' : r < 0.62 ? 'carafe' : r < 0.8 ? 'citron' : r < 0.9 ? 'cacahuete' : 'doree';
   }
   function rangeeDeBlocs(rng, ch, c0, longueur, ligne) {
     const capsuleForcee = entier(rng, 0, longueur - 1);
     for (let i = 0; i < longueur; i++) {
       const capsule = i === capsuleForcee || rng() < 0.3;
-      ch.solides.push({ c: c0 + i, r: ligne, t: capsule ? T.CAPSULE : T.BRIQUE, contenu: capsule ? contenuCapsule(rng) : null });
+      // un bloc sur deux est une caisse : Colette grande la casse, petite la fait seulement bouger
+      ch.solides.push({ c: c0 + i, r: ligne, t: capsule ? T.CAPSULE : rng() < 0.5 ? T.CAISSE : T.BRIQUE, contenu: capsule ? contenuCapsule(rng) : null });
     }
   }
   function arcDeGlacons(ch, c0, n, ligneBase) {
@@ -112,7 +114,9 @@
   }
   function pointDePassage(ch) {
     ch.deco.push({ c: 10, sorte: 'parasol' });
-    ch.solides.push({ c: 5, r: SOL - 4, t: T.CAPSULE, contenu: 'cacahuete' });
+    // la carafe est garantie une fois par ville, au point de passage, entre deux caisses à essayer tout de suite
+    ch.solides.push({ c: 5, r: SOL - 4, t: T.CAPSULE, contenu: 'carafe' }, { c: 4, r: SOL - 4, t: T.CAISSE }, { c: 6, r: SOL - 4, t: T.CAISSE });
+    ch.solides.push({ c: 14, r: SOL - 4, t: T.CAPSULE, contenu: 'cacahuete' });
     ch.deco.push({ c: 2, sorte: 'lampadaire' }, { c: 17, sorte: 'arbre' });
   }
   function arrivee(ch) {
