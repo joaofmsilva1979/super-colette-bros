@@ -1,2 +1,5 @@
 .DS_Store
 sources/
+serveur/.dev.vars
+serveur/.wrangler/
+node_modules/

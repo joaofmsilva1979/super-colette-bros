@@ -52,6 +52,13 @@
   #regles .page { max-width: 980px; }
   .regle { display: flex; align-items: center; gap: 12px; background: #fff6e0; border-radius: 16px; padding: 6px 12px; text-align: left; width: 100%; box-sizing: border-box; font-size: 1.05rem; }
   .regle img { flex: none; width: 48px; height: 48px; object-fit: contain; image-rendering: pixelated; }
+  .champ { min-height: 52px; width: min(320px, 100%); box-sizing: border-box; padding: 10px 16px; border: 3px solid #2a1a1f; border-radius: 16px; background: #fff6e0; color: #2a1a1f; font: 800 1.2rem system-ui, sans-serif; text-align: center; }
+  .note { font-size: 0.9rem; opacity: 0.85; }
+  #classement-table { width: 100%; max-width: 520px; border-collapse: separate; border-spacing: 0 4px; font-size: 1.05rem; }
+  #classement-table td { background: #fff6e0; padding: 8px 12px; }
+  #classement-table td:first-child { border-radius: 12px 0 0 12px; font-weight: 900; width: 2.5em; }
+  #classement-table td:last-child { border-radius: 0 12px 12px 0; text-align: right; font-weight: 900; }
+  #classement-table tr.moi td { background: #2a1a1f; color: #ffb907; }
   #ordi { display: none; position: fixed; z-index: 1; left: max(16px, env(safe-area-inset-left)); top: 16px; background: #fff6e0; color: #2a1a1f; border: 3px solid #2a1a1f; border-radius: 18px; padding: 12px; gap: 12px; align-items: center; max-width: 380px; font: 700 0.95rem/1.35 system-ui, sans-serif; }
   #ordi.ouvert { display: flex; }
   #ordi img { width: 120px; height: 120px; image-rendering: pixelated; }
@@ -81,9 +88,24 @@
   <div id="regles-liste"></div>
   <button id="regles-ok" class="gros" type="button">C'est parti !</button>
 </div></div>
+<div id="pseudo" class="ecran" role="dialog" aria-labelledby="pseudo-titre"><div class="page">
+  <h1 id="pseudo-titre">Ton score : <span id="pseudo-score">0</span></h1>
+  <p>Entre ton pseudo pour le classement de tous les joueurs.</p>
+  <input id="pseudo-champ" class="champ" type="text" maxlength="12" autocomplete="nickname" autocapitalize="words" spellcheck="false" aria-label="Pseudo (2 à 12 lettres ou chiffres)" placeholder="Ton pseudo">
+  <p id="pseudo-erreur" role="alert" style="color:#a01010;font-weight:800"></p>
+  <button id="pseudo-publier" class="gros" type="button">Publier mon score</button>
+  <p class="note">Ton pseudo et ton score sont visibles de tous. Rien d'autre n'est envoyé.</p>
+  <button id="pseudo-passer" class="discret" type="button">Ne pas publier</button>
+</div></div>
+<div id="classement" class="ecran" role="dialog" aria-labelledby="classement-titre"><div class="page">
+  <h1 id="classement-titre">Classement</h1>
+  <table id="classement-table"><tbody></tbody></table>
+  <p id="classement-etat" class="note"></p>
+  <button id="classement-ok" class="gros" type="button">Retour</button>
+</div></div>
 <div id="ordi"><img src="assets/qr.png" alt="QR code vers le jeu"><div><b>Fait pour le téléphone.</b><br>Scanne pour jouer, puis installe-le comme une app.<br><br>Ici : ← → pour marcher, espace pour sauter.</div></div>
 <!-- numéro à monter avec le cache de sw.js : sinon le navigateur peut garder un ancien générateur -->
-<script src="gen.js?v=8"></script>
+<script src="gen.js?v=9"></script>
 <script>
 'use strict';
 const G = globalThis.SCBGen;
@@ -449,6 +471,77 @@ function majOrdi() {
   if (v !== ordiVisible) { ordiVisible = v; $('ordi').classList.toggle('ouvert', v); }
 }
 
+// ---------- Classement commun (serveur/worker.js sur Cloudflare) ----------
+// ?classement=http://127.0.0.1:8787/scores : service local de test (wrangler dev)
+const URL_CLASSEMENT = (PARAMS.get('classement') || '').startsWith('http://127.0.0.1:') ? PARAMS.get('classement') : 'https://colette-classement.joaofmsilva1979.workers.dev/scores';
+// demande au navigateur de ne pas effacer de lui-même les scores et la ville atteinte
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+let envoiEnCours = null;
+// un seul envoi à la fois ; un second appel attend la fin du premier (le classement s'affiche après)
+function viderEnvois() {
+  if (!envoiEnCours) envoiEnCours = envoyerFile().finally(() => { envoiEnCours = null; });
+  return envoiEnCours;
+}
+async function envoyerFile() {
+  if (!navigator.onLine) return;
+  {
+    let file = STOCK.lire('scb-envois', []);
+    while (file.length) {
+      let r;
+      try { r = await fetch(URL_CLASSEMENT, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(file[0]) }); }
+      catch (e) { break; }  // hors connexion : on réessaiera
+      if (r.status === 429 || r.status >= 500) break;
+      // 201 envoyé ; 400/403 refusé pour de bon (pseudo, score) : dans les deux cas on le retire de la file
+      file = file.slice(1); STOCK.ecrire('scb-envois', file);
+    }
+  }
+}
+addEventListener('online', viderEnvois);
+setTimeout(viderEnvois, 1500);
+
+let suitePseudo = null;
+function ouvrirPseudo(envoi, suite) {
+  suitePseudo = suite;
+  $('pseudo-score').textContent = envoi.score;
+  $('pseudo-champ').value = STOCK.lire('scb-pseudo', '');
+  $('pseudo-erreur').textContent = '';
+  $('pseudo').classList.add('ouvert'); $('pseudo').scrollTop = 0;
+  $('pseudo').envoi = envoi;
+}
+function fermerPseudo() { $('pseudo').classList.remove('ouvert'); const s = suitePseudo; suitePseudo = null; if (s) s(); }
+$('pseudo-publier').addEventListener('click', () => {
+  const p = $('pseudo-champ').value.trim().replace(/\s+/g, ' ');
+  if (!/^[\p{L}\p{N} _-]{2,12}$/u.test(p)) { $('pseudo-erreur').textContent = '2 à 12 lettres, chiffres, espaces ou tirets.'; return; }
+  STOCK.ecrire('scb-pseudo', p);
+  STOCK.ecrire('scb-envois', [...STOCK.lire('scb-envois', []), { ...$('pseudo').envoi, pseudo: p }]);
+  viderEnvois(); fermerPseudo();
+});
+$('pseudo-passer').addEventListener('click', fermerPseudo);
+$('pseudo-champ').addEventListener('keydown', e => { if (e.key === 'Enter') $('pseudo-publier').click(); });
+
+const NOMS_VILLES = { metz: 'Metz', paris: 'Paris', verdun: 'Verdun', marseille: 'Marseille', bordeaux: 'Bordeaux' };
+const echapper = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function ouvrirClassement() {
+  $('classement').classList.add('ouvert'); $('classement').scrollTop = 0;
+  const corps = $('classement-table').tBodies[0], etatTxt = $('classement-etat');
+  corps.innerHTML = ''; etatTxt.textContent = 'Chargement…';
+  await viderEnvois();
+  const attente = STOCK.lire('scb-envois', []).length;
+  const pseudo = STOCK.lire('scb-pseudo', '');
+  try {
+    const r = await fetch(URL_CLASSEMENT + (pseudo ? '?pseudo=' + encodeURIComponent(pseudo) : ''));
+    const d = await r.json();
+    const ligne = (rang, x, moi) => `<tr${moi ? ' class="moi"' : ''}><td>${rang}</td><td>${echapper(x.pseudo)} <span class="note">${NOMS_VILLES[x.ville] || ''}</span></td><td>${x.score}</td></tr>`;
+    let html = d.top.map((x, i) => ligne(i + 1, x, x.pseudo === pseudo)).join('');
+    if (d.moi && d.moi.rang > 10) html += ligne(d.moi.rang, { ...d.moi, ville: '' }, true);
+    corps.innerHTML = html || '<tr><td></td><td>Aucun score pour l\'instant. À toi !</td><td></td></tr>';
+    etatTxt.textContent = attente ? `${attente} score(s) en attente d'envoi.` : '';
+  } catch (e) {
+    etatTxt.textContent = 'Pas de connexion : le classement s\'affichera au retour du réseau.' + (attente ? ` ${attente} score(s) en attente d'envoi.` : '');
+  }
+}
+$('classement-ok').addEventListener('click', () => $('classement').classList.remove('ouvert'));
+
 let progression = Math.min(MONDES.length - 1, STOCK.lire('scb-ville', 0));
 const PARAM_MONDE = MONDES.findIndex(m => m.id === new URLSearchParams(location.search).get('monde'));
 if (PARAM_MONDE >= 0) progression = PARAM_MONDE;
@@ -461,7 +554,7 @@ function nouvellePartie(idx = progression, garde = null) {
   const L = G.genererValide(graine, { ville: M.id, niveau: idx, special: M.special });
   const solY = c => G.surface(L, c) * TILE;
   jeu = {
-    L, monde: idx, grand: false, croissance: 0, t: 0, score: garde ? garde.score : 0, vies: garde ? garde.vies : 3, bouteilles: garde ? garde.bouteilles : 0,
+    L, monde: idx, grand: false, croissance: 0, t: 0, duree: garde ? garde.duree + garde.t : 0, score: garde ? garde.score : 0, vies: garde ? garde.vies : 3, bouteilles: garde ? garde.bouteilles : 0,
     pris: new Set(), etats: {}, bosses: {},
     objets: L.objets.map(o => ({ ...o, x: o.c * TILE + 32, y: o.r * TILE + 32 })),
     ennemis: L.ennemis.map(e => ({ ...e, x: e.c * TILE + 32, y: solY(e.c), vx: 0, vy: 0, w: { eau: 38, tisane: 44, serveur: 40 }[e.sorte], h: { eau: 80, tisane: 52, serveur: 108 }[e.sorte], dir: -1, mort: false, ecrase: 0, sautT: 1 + Math.random() })),
@@ -484,8 +577,9 @@ function prechauffer(L) {
 }
 // Après le bistrot : ville suivante (score, vies et bouteilles gardés), ou retour au titre
 function apresFin() {
-  if (etat === 'victoire' && jeu.monde + 1 < MONDES.length) { nouvellePartie(jeu.monde + 1, jeu); etat = 'jeu'; }
-  else etat = 'titre';
+  if (etat === 'victoire' && jeu.monde + 1 < MONDES.length) { nouvellePartie(jeu.monde + 1, jeu); etat = 'jeu'; return; }
+  etat = 'titre';
+  if (jeu.aPublier && !PARAMS.has('graine')) { const e = jeu.aPublier; jeu.aPublier = null; ouvrirPseudo(e, ouvrirClassement); }
 }
 // Écran titre : « Recommencer à Metz » quand une ville plus loin est débloquée
 const BTN_METZ = () => ({ x: W * 0.6 - 210, y: 596, w: 420, h: 100 });
@@ -503,7 +597,7 @@ const pointeurs = new Map();
 let sautAppui = false;
 const BTN = () => ({ g: { x: SAFE_L + 95, y: 625, r: 62 }, d: { x: SAFE_L + 245, y: 625, r: 62 } });
 // r = 52 : 104 unités de jeu = 46 px CSS sur le plus petit téléphone visé (568 × 320) ; Apple demande 44
-const UI = () => ({ pause: { x: W - SAFE_R - 66, y: 64, r: 52 }, son: { x: W - SAFE_R - 186, y: 64, r: 52 }, aide: { x: W - SAFE_R - 306, y: 64, r: 52 } });
+const UI = () => ({ pause: { x: W - SAFE_R - 66, y: 64, r: 52 }, son: { x: W - SAFE_R - 186, y: 64, r: 52 }, aide: { x: W - SAFE_R - 306, y: 64, r: 52 }, podium: { x: W - SAFE_R - 426, y: 64, r: 52 } });
 function versJeu(e) { return { x: (e.clientX - offX) / ech, y: (e.clientY - offY) / ech }; }
 function zone(p) {
   if (p.x < W * 0.42) return p.x < SAFE_L + 170 ? 'gauche' : 'droite';
@@ -516,6 +610,7 @@ canvas.addEventListener('pointerdown', e => {
   if (dans(p, ui.son)) { muet = !muet; STOCK.ecrire('scb-muet', muet); return; }
   if (etat === 'jeu' && dans(p, ui.pause)) { etat = 'pause'; return; }
   if (etat === 'titre' && dans(p, ui.aide)) { ouvrirRegles(); return; }
+  if (etat === 'titre' && dans(p, ui.podium)) { ouvrirClassement(); return; }
   if (etat === 'titre') { demarrer(p); return; }
   if (etat === 'pause') { etat = 'jeu'; return; }
   if ((etat === 'gameover' || etat === 'victoire') && jeu.fin > 1.2) { apresFin(); return; }
@@ -663,6 +758,8 @@ function enregistrer() {
   records.push({ score: jeu.score, date: new Date().toISOString().slice(0, 10) });
   records.sort((a, b) => b.score - a.score); records = records.slice(0, 5);
   STOCK.ecrire('scb-records', records);
+  // proposé au classement commun quand le joueur quitte l'écran de fin
+  if (jeu.score > 0) jeu.aPublier = { score: jeu.score, ville: MONDES[jeu.monde].id, duree_s: Math.max(1, Math.round(jeu.duree + jeu.t)) };
 }
 
 function maj(dt) {
@@ -878,6 +975,8 @@ function ecranTitre(dt) {
   const ui = UI();
   boutonRond(ui.son, b => { ctx.beginPath(); ctx.moveTo(b.x - 14, b.y - 6); ctx.lineTo(b.x - 6, b.y - 6); ctx.lineTo(b.x + 4, b.y - 15); ctx.lineTo(b.x + 4, b.y + 15); ctx.lineTo(b.x - 6, b.y + 6); ctx.lineTo(b.x - 14, b.y + 6); ctx.fill(); if (muet) { ctx.lineWidth = 4; ctx.strokeStyle = '#d0342c'; ctx.beginPath(); ctx.moveTo(b.x - 18, b.y - 18); ctx.lineTo(b.x + 16, b.y + 18); ctx.stroke(); } });
   boutonRond(ui.aide, b => { ctx.font = `900 34px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('?', b.x, b.y + 2); });
+  // podium : trois marches, la plus haute au milieu
+  boutonRond(ui.podium, b => { ctx.fillRect(b.x - 18, b.y - 2, 12, 16); ctx.fillRect(b.x - 6, b.y - 14, 12, 28); ctx.fillRect(b.x + 6, b.y + 4, 12, 10); });
 }
 function ecranFin() {
   voile(0.6);

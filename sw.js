@@ -1,6 +1,6 @@
 // Réseau d'abord : chaque mise en ligne arrive tout de suite ; le cache ne sert que hors connexion
-const CACHE = 'colette-v8';
-const FILES = ['./', './index.html', './gen.js?v=8', './manifest.webmanifest',
+const CACHE = 'colette-v9';
+const FILES = ['./', './index.html', './gen.js?v=9', './manifest.webmanifest',
   './assets/metz/fond.webp',
   './assets/metz/tuiles.png',
   './assets/paris/fond.webp',
@@ -46,6 +46,8 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  // le classement (autre domaine) passe toujours par le réseau, jamais par le cache
+  if (new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
     // no-cache : le navigateur revalide auprès du serveur, sinon il peut servir 10 min un ancien fichier
     // (nouvelle page + ancien atlas = caisses invisibles)
