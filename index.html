@@ -52,13 +52,14 @@ function redimensionner() {
   const vw = innerWidth, vh = innerHeight;
   W = Math.round(Math.min(W_MAX, Math.max(W_MIN, H * vw / vh)));
   ech = Math.min(vw / W, vh / H);
-  const dpr = Math.min(devicePixelRatio || 1, 2.5);
+  // au-delà de 2, l'iPhone calcule 50 % de pixels en plus pour un gain invisible sur du pixel art
+  const dpr = Math.min(devicePixelRatio || 1, 2);
   canvas.width = Math.round(W * ech * dpr); canvas.height = Math.round(H * ech * dpr);
   canvas.style.width = W * ech + 'px'; canvas.style.height = H * ech + 'px';
   offX = (vw - W * ech) / 2; offY = (vh - H * ech) / 2;
   canvas.style.left = offX + 'px'; canvas.style.top = offY + 'px';
   ctx.setTransform(ech * dpr, 0, 0, ech * dpr, 0, 0);
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingEnabled = false;
   const st = getComputedStyle(document.getElementById('safe'));
   SAFE_L = (parseFloat(st.paddingLeft) || 0) / ech; SAFE_R = (parseFloat(st.paddingRight) || 0) / ech;
 }
@@ -156,7 +157,7 @@ function pixelise(cle, w, h, ox, oy, dessin) {
   if (!s) {
     const lw = Math.ceil(w / PXO), lh = Math.ceil(h / PXO);
     const c = document.createElement('canvas'); c.width = lw; c.height = lh;
-    const g = c.getContext('2d'); g.scale(1 / PXO, 1 / PXO); g.translate(ox, oy); dessin(g);
+    const g = c.getContext('2d', { willReadFrequently: true }); g.scale(1 / PXO, 1 / PXO); g.translate(ox, oy); dessin(g);
     const im = g.getImageData(0, 0, lw, lh), d = im.data, plein = new Uint8Array(lw * lh);
     for (let i = 0; i < lw * lh; i++) { plein[i] = d[i * 4 + 3] > 110 ? 1 : 0; d[i * 4 + 3] = plein[i] ? 255 : 0; }
     for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
@@ -169,6 +170,16 @@ function pixelise(cle, w, h, ox, oy, dessin) {
     s = { c: agrandir(c, PXO), ox, oy }; CACHE_PX.set(cle, s);
   }
   return s;
+}
+const HALOS = new Map();
+function halo(r, coul) {
+  const cle = r + coul; let c = HALOS.get(cle);
+  if (!c) {
+    c = document.createElement('canvas'); c.width = c.height = r * 2;
+    const g = c.getContext('2d'), d = g.createRadialGradient(r, r, 0, r, r, r);
+    d.addColorStop(0, coul); d.addColorStop(1, 'rgba(255,240,160,0)'); g.fillStyle = d; g.fillRect(0, 0, r * 2, r * 2); HALOS.set(cle, c);
+  }
+  return c;
 }
 function poser(s, x, y) { ctx.drawImage(s.c, Math.round((x - s.ox) / PXO) * PXO, Math.round((y - s.oy) / PXO) * PXO); }
 
@@ -184,9 +195,8 @@ function bouteille(g, x, y, s, corps, etiquette) {
 }
 function dessinerObjet(sorte, x, y, t) {
   const bob = Math.round(Math.sin(t * 4 + x * 0.05) * 2) * PXO;
-  if (sorte === 'doree') { ctx.save(); ctx.shadowColor = '#fff3a0'; ctx.shadowBlur = 18; }
+  if (sorte === 'doree') ctx.drawImage(halo(44, 'rgba(255,243,160,.75)'), x - 44, y + bob - 44);
   poser(pixelise('o:' + sorte, 64, 96, 32, 48, g => spriteObjet(g, sorte)), x, y + bob);
-  if (sorte === 'doree') ctx.restore();
 }
 function spriteObjet(g, sorte) {
   if (sorte === 'suze') bouteille(g, 0, 0, 0.8, '#9a4a12', IVOIRE);
@@ -286,8 +296,8 @@ function bistrot(g, x, sol) {
   for (const fx of [x - 170, x + 70]) { g.fillStyle = '#87b7d9'; g.beginPath(); g.rect(fx, sol - 140, 100, 90); g.fill(); trace(g, 3); }
   g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 120, sol - 140); g.lineTo(x - 120, sol - 50); g.moveTo(x + 120, sol - 140); g.lineTo(x + 120, sol - 50); g.stroke();
 }
-function dessinerDeco(d, x, sol) {
-  const ouvert = d.sorte === 'parasol' && jeu && jeu.passageAtteint;
+function dessinerDeco(d, x, sol, force) {
+  const ouvert = force !== undefined ? force : d.sorte === 'parasol' && jeu && jeu.passageAtteint;
   poser(pixelise('d:' + d.sorte + (d.texte || '') + ouvert, 480, 420, 240, 410, g => { g.fillText = () => {}; spriteDeco(g, d, 0, 0, ouvert); }), x, sol);
   ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   if (d.sorte === 'panneau') { ctx.font = `800 20px ${FONT}`; ctx.fillText(d.texte, x, sol - 122); }
@@ -339,7 +349,16 @@ function nouvellePartie(idx = progression, garde = null) {
     arriveeX: L.arrivee.c * TILE, camX: 0, fin: 0,
   };
   jeu.c = { x: jeu.reapparition.x, y: jeu.reapparition.y, vx: 0, vy: 0, sol: true, dir: 1, coyote: 0, tampon: 0, invuln: 0, anim: 0, reception: 0, ...COLETTE };
+  prechauffer(L);
   dire(idx === 0 ? 'Oh bordel, ma Suze !' : `${M.ville} ! Elle est forcément là.`, 2.6);
+}
+function prechauffer(L) {
+  for (const d of L.deco) for (const ouvert of d.sorte === 'parasol' ? [false, true] : [false]) dessinerDeco(d, -9999, -9999, ouvert);
+  for (const o of L.objets) dessinerObjet(o.sorte, -9999, -9999, 0);
+  for (const s of ['suze', 'doree', 'verre', 'glacon', 'citron', 'cacahuete']) dessinerObjet(s, -9999, -9999, 0);
+  for (const e of L.ennemis) for (const t of [0, 0.13]) dessinerEnnemi({ ...e, ecrase: 0, dir: -1 }, -9999, -9999, t);
+  tuile(1, -9999, -9999); dessinerFond(0);
+  halo(44, 'rgba(255,243,160,.75)'); halo(110, 'rgba(255,225,74,.7)');
 }
 // Après le bistrot : ville suivante (score, vies et bouteilles gardés), ou retour au titre
 function apresFin() {
@@ -588,6 +607,7 @@ function dessinerColette(nom, x, y, dir, ech = ECH_COLETTE, alpha = 1) {
   const i = IMG[nom]; if (!pret(i)) return;
   const w = i.naturalWidth * ech, h = i.naturalHeight * ech;
   ctx.save(); ctx.globalAlpha = alpha; ctx.translate(Math.round(x), Math.round(y)); if (dir < 0) ctx.scale(-1, 1);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium';
   ctx.drawImage(i, -w / 2, -h, w, h); ctx.restore();
 }
 function bulle(texte, x, y) {
@@ -641,10 +661,9 @@ function dessinerMonde() {
   }
   const c = J.c;
   const clignote = c.invuln > 0 && Math.floor(J.t * 14) % 2 === 0;
-  if (J.doree > 0) { ctx.save(); ctx.shadowColor = '#ffe14a'; ctx.shadowBlur = 30; }
+  if (J.doree > 0) ctx.drawImage(halo(110, 'rgba(255,225,74,.7)'), c.x - 110, c.y - c.h / 2 - 110);
   if (etat === 'gameover') dessinerColette('perte_01', c.x, c.y, 1);
   else if (!clignote) dessinerColette(frameColette(c), c.x, c.y, c.dir);
-  if (J.doree > 0) ctx.restore();
   for (const p of J.particules) { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.fillStyle = p.coul; ctx.fillRect(Math.round(p.x / PXO) * PXO - 4, Math.round(p.y / PXO) * PXO - 4, 8, 8); }
   ctx.globalAlpha = 1;
   ctx.restore();
