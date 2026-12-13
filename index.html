@@ -67,11 +67,22 @@ addEventListener('resize', redimensionner);
 redimensionner();
 
 // ---------- Images de Colette (découpées dans la planche validée) ----------
+// Safari peut vider une image décodée et la redécoder en pleine partie (gel visible) :
+// chaque image est recopiée une fois dans un canvas, que le navigateur garde tel quel.
+function figer(src, fini) {
+  const i = new Image();
+  i.onload = () => {
+    const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+    c.getContext('2d').drawImage(i, 0, 0);
+    c.naturalWidth = c.width; c.naturalHeight = c.height; c.complete = true; fini(c);
+  };
+  i.src = src;
+}
 const IMG = {};
 ['marche_01', 'marche_02', 'marche_03', 'marche_04', 'marche_05', 'marche_06',
  'saut_01', 'saut_02', 'saut_03', 'saut_04', 'saut_05', 'face_01', 'profil_01',
  'perte_01', 'victoire_01', 'idle_01', 'bonus_01'].forEach(n => {
-  const i = new Image(); i.src = `assets/colette/colette_${n}.png`; IMG[n] = i;
+  figer(`assets/colette/colette_${n}.png`, c => IMG[n] = c);
 });
 const pret = i => i && i.complete && i.naturalWidth > 0;
 const ECH_COLETTE = 0.75;
@@ -125,14 +136,13 @@ function agrandir(src, k, sx = 0, sy = 0, sw = src.width, sh = src.height) {
   const c = document.createElement('canvas'); c.width = sw * k; c.height = sh * k;
   const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(src, sx, sy, sw, sh, 0, 0, sw * k, sh * k); return c;
 }
-function charger(src) { const i = new Image(); i.src = src; return i; }
 // Les villes dans l'ordre de la campagne ; special = ennemi propre à la ville (gen.js)
 const MONDES = [
   { id: 'metz', ville: 'Metz', special: null },
   { id: 'paris', ville: 'Paris', special: 'serveur' },
 ];
 const A_VENIR = ['Verdun', 'Marseille', 'Bordeaux'];
-MONDES.forEach(m => { m.fond = charger(`assets/${m.id}/fond.webp`); m.atlas = charger(`assets/${m.id}/tuiles.png`); });
+MONDES.forEach(m => { figer(`assets/${m.id}/fond.webp`, c => m.fond = c); figer(`assets/${m.id}/tuiles.png`, c => m.atlas = c); });
 let monde = 0;
 function tuile(t, x, y) {
   const m = MONDES[monde];
