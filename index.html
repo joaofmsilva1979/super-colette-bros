@@ -105,7 +105,7 @@
 </div></div>
 <div id="ordi"><img src="assets/qr.png" alt="QR code vers le jeu"><div><b>Fait pour le téléphone.</b><br>Scanne pour jouer, puis installe-le comme une app.<br><br>Ici : ← → pour marcher, espace pour sauter.</div></div>
 <!-- numéro à monter avec le cache de sw.js : sinon le navigateur peut garder un ancien générateur -->
-<script src="gen.js?v=9"></script>
+<script src="gen.js?v=10"></script>
 <script>
 'use strict';
 const G = globalThis.SCBGen;
@@ -206,12 +206,15 @@ function agrandir(src, k, sx = 0, sy = 0, sw = src.width, sh = src.height) {
   const c = document.createElement('canvas'); c.width = sw * k; c.height = sh * k;
   const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(src, sx, sy, sw, sh, 0, 0, sw * k, sh * k); return c;
 }
-// Les villes dans l'ordre de la campagne ; special = ennemi propre à la ville (gen.js)
+// Les villes dans l'ordre de la campagne ; special = ennemi propre à la ville (gen.js),
+// lettre = la lettre de SUZE cachée dans la ville (Metz n'en a pas : quatre lettres pour cinq villes)
 const MONDES = [
-  { id: 'metz', ville: 'Metz', special: null },
-  { id: 'paris', ville: 'Paris', special: 'serveur' },
+  { id: 'metz', ville: 'Metz', special: null, lettre: null },
+  { id: 'paris', ville: 'Paris', special: 'serveur', lettre: 'S' },
+  { id: 'verdun', ville: 'Verdun', special: 'herisson', lettre: 'U' },
+  { id: 'marseille', ville: 'Marseille', special: ['pastis', 'mouette'], lettre: 'Z' },
+  { id: 'bordeaux', ville: 'Bordeaux', special: 'tonneauRoulant', lettre: 'E' },
 ];
-const A_VENIR = ['Verdun', 'Marseille', 'Bordeaux'];
 MONDES.forEach(m => { figer(`assets/${m.id}/fond.webp`, c => m.fond = c); figer(`assets/${m.id}/tuiles.png`, c => m.atlas = c); });
 let monde = 0;
 function tuile(t, x, y) {
@@ -275,7 +278,7 @@ function bouteille(g, x, y, s, corps, etiquette) {
 }
 function dessinerObjet(sorte, x, y, t) {
   const bob = Math.round(Math.sin(t * 4 + x * 0.05) * 2) * PXO;
-  if (sorte === 'doree') ctx.drawImage(halo(44, 'rgba(255,243,160,.75)'), x - 44, y + bob - 44);
+  if (sorte === 'doree' || sorte.startsWith('lettre-')) ctx.drawImage(halo(44, 'rgba(255,243,160,.75)'), x - 44, y + bob - 44);
   poser(pixelise('o:' + sorte, 64, 96, 32, 48, g => spriteObjet(g, sorte)), x, y + bob);
 }
 function spriteObjet(g, sorte) {
@@ -289,6 +292,15 @@ function spriteObjet(g, sorte) {
     g.beginPath(); g.moveTo(-6, -34); g.lineTo(6, -34); g.lineTo(6, -16); g.quadraticCurveTo(22, -6, 22, 14); g.quadraticCurveTo(22, 34, 0, 34); g.quadraticCurveTo(-22, 34, -22, 14); g.quadraticCurveTo(-22, -6, -6, -16); g.closePath(); trace(g, 2.5);
     rondRect(g, -8, -42, 16, 9, 3); g.fillStyle = '#9a4a12'; g.fill(); trace(g, 2);
     g.fillStyle = 'rgba(255,255,255,.7)'; g.fillRect(-15, 0, 4, 14);
+  }
+  else if (sorte === 'mignonnette') bouteille(g, 0, 12, 0.5, '#9a4a12', IVOIRE);
+  else if (sorte === 'vie') {
+    g.beginPath(); g.moveTo(0, 16); g.bezierCurveTo(-34, -8, -18, -34, 0, -15); g.bezierCurveTo(18, -34, 34, -8, 0, 16);
+    g.fillStyle = '#e0453a'; g.fill(); trace(g, 3); g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(-14, -16, 6, 6);
+  } else if (sorte.startsWith('lettre-')) {
+    g.beginPath(); g.arc(0, 0, 24, 0, Math.PI * 2); g.fillStyle = JAUNE; g.fill(); trace(g, 3);
+    g.beginPath(); g.arc(0, 0, 18, 0, Math.PI * 2); g.strokeStyle = ORANGE; g.lineWidth = 3; g.stroke();
+    g.fillStyle = INK; g.font = `900 28px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(sorte.slice(7), 0, 2);
   }
   else if (sorte === 'verre') {
     g.beginPath(); g.moveTo(-14, -18); g.lineTo(14, -18); g.lineTo(11, 18); g.lineTo(-11, 18); g.closePath(); g.fillStyle = 'rgba(220,240,255,.8)'; g.fill();
@@ -314,8 +326,8 @@ function yeuxFache(g, x, y) {
   g.lineWidth = 3; g.beginPath(); g.moveTo(x - 13, y - 9); g.lineTo(x - 3, y - 5); g.moveTo(x + 13, y - 9); g.lineTo(x + 3, y - 5); g.stroke();
 }
 function dessinerEnnemi(e, x, y, t) {
-  const f = Math.floor(t * 8) % 2;
-  const s = pixelise('e:' + e.sorte + f, 112, 140, 48, 132, g => spriteEnnemi(g, e.sorte, f ? 5 : -5));
+  const f = Math.floor(t * 8) % 2, sorte = e.sorte === 'herisson' && e.boule ? 'herissonBoule' : e.sorte;
+  const s = pixelise('e:' + sorte + f, 112, 140, 48, 132, g => spriteEnnemi(g, sorte, f ? 5 : -5));
   ctx.save(); ctx.translate(Math.round(x / PXO) * PXO, Math.round(y / PXO) * PXO);
   if (e.ecrase > 0) ctx.scale(1.3, 0.35);
   if (e.dir > 0) ctx.scale(-1, 1);
@@ -342,6 +354,57 @@ function spriteEnnemi(g, sorte, pas) {
     g.fillStyle = '#2b5fa8'; rondRect(g, -8, -86, 16, 10, 3); g.fill(); trace(g, 2);
     g.fillStyle = '#4c8fe0'; g.fillRect(-19, -32, 38, 14); g.strokeStyle = INK; g.lineWidth = 1.5; g.strokeRect(-19, -32, 38, 14);
     yeuxFache(g, 0, -48);
+  } else if (sorte === 'herisson' || sorte === 'herissonBoule') {
+    // hérisson de Verdun : ses piquants interdisent de lui sauter dessus ; il se roule en boule pour charger
+    const boule = sorte === 'herissonBoule', cy = boule ? -26 : -18, rx = boule ? 22 : 30, ry = boule ? 22 : 18;
+    const n = boule ? 18 : 11, a0 = boule ? 0 : Math.PI, span = boule ? Math.PI * 2 : Math.PI;
+    g.beginPath();
+    for (let k = 0; k <= n * 2; k++) {
+      const a = a0 + span * k / (n * 2), r = k % 2 ? 1.45 : 1;
+      g.lineTo(Math.cos(a) * rx * r, cy + Math.sin(a) * ry * r);
+    }
+    if (!boule) { g.lineTo(rx, cy + 8); g.lineTo(-rx, cy + 8); }
+    g.closePath(); g.fillStyle = '#6b4526'; g.fill(); trace(g, 2.5);
+    if (boule) {
+      g.beginPath(); g.arc(0, cy, 12, 0, Math.PI * 2); g.fillStyle = '#c9a477'; g.fill(); trace(g, 2);
+      g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(-6, cy + pas * 0.6); g.lineTo(6, cy - pas * 0.6); g.stroke();
+    } else {
+      g.fillStyle = INK; for (const dx of [-14, 12]) { rondRect(g, dx - 4, -8 + (dx > 0 ? pas : -pas) * 0.4, 8, 8, 2); g.fill(); }
+      g.beginPath(); g.ellipse(-28, -12, 14, 10, 0.2, 0, Math.PI * 2); g.fillStyle = '#e3c79a'; g.fill(); trace(g, 2);
+      g.fillStyle = INK; g.beginPath(); g.arc(-41, -14, 4, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(-26, -18, 5, 0, Math.PI * 2); g.fill(); g.lineWidth = 1.5; g.strokeStyle = INK; g.stroke();
+      g.fillStyle = INK; g.beginPath(); g.arc(-27, -17, 2.4, 0, Math.PI * 2); g.fill();
+      g.lineWidth = 2.5; g.beginPath(); g.moveTo(-33, -27); g.lineTo(-21, -22); g.stroke();
+    }
+  } else if (sorte === 'pastis') {
+    // verre de pastis trouble, avec glaçons : aucune marque
+    g.fillStyle = INK; for (const dx of [-8, 8]) { rondRect(g, dx - 5, -10 + (dx > 0 ? pas : -pas) * 0.4, 10, 12, 3); g.fill(); }
+    g.beginPath(); g.moveTo(-17, -86); g.lineTo(17, -86); g.lineTo(14, -4); g.lineTo(-14, -4); g.closePath(); g.fillStyle = 'rgba(225,240,250,.9)'; g.fill();
+    g.beginPath(); g.moveTo(-16, -62); g.lineTo(16, -62); g.lineTo(14, -4); g.lineTo(-14, -4); g.closePath(); g.fillStyle = '#f1e2a4'; g.fill();
+    g.fillStyle = '#fbf6e4'; g.fillRect(-11, -70, 11, 11); g.fillRect(2, -66, 10, 10); g.strokeStyle = INK; g.lineWidth = 1.5; g.strokeRect(-11, -70, 11, 11); g.strokeRect(2, -66, 10, 10);
+    g.beginPath(); g.moveTo(-17, -86); g.lineTo(17, -86); g.lineTo(14, -4); g.lineTo(-14, -4); g.closePath(); trace(g, 3);
+    yeuxFache(g, 0, -36);
+  } else if (sorte === 'mouette') {
+    // mouette du Vieux-Port, en vol : ailes hautes ou basses selon le battement
+    const aile = pas > 0 ? -1 : 1;
+    g.fillStyle = '#a7b1ba';
+    g.beginPath(); g.moveTo(-6, -24); g.lineTo(-30, -24 - 20 * aile); g.lineTo(-14, -18); g.closePath(); g.fill(); trace(g, 2);
+    g.beginPath(); g.moveTo(6, -24); g.lineTo(34, -24 - 22 * aile); g.lineTo(16, -18); g.closePath(); g.fill(); trace(g, 2);
+    g.beginPath(); g.ellipse(2, -18, 22, 11, 0, 0, Math.PI * 2); g.fillStyle = '#fbfbf7'; g.fill(); trace(g, 2.5);
+    g.beginPath(); g.arc(-20, -26, 10, 0, Math.PI * 2); g.fill(); trace(g, 2.5);
+    g.beginPath(); g.moveTo(-28, -27); g.lineTo(-42, -23); g.lineTo(-28, -21); g.closePath(); g.fillStyle = '#f2b21c'; g.fill(); trace(g, 1.5);
+    g.fillStyle = INK; g.beginPath(); g.arc(-22, -28, 2.6, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 2.5; g.beginPath(); g.moveTo(-27, -35); g.lineTo(-17, -31); g.stroke();
+    g.fillStyle = '#3a3f44'; g.fillRect(20, -22, 10, 6);
+  } else if (sorte === 'tonneauRoulant') {
+    // tonneau de Bordeaux lâché sur les quais : les douelles tournent d'une image à l'autre
+    g.beginPath(); g.arc(0, -28, 28, 0, Math.PI * 2); g.fillStyle = '#8a4b22'; g.fill(); trace(g, 3);
+    g.strokeStyle = '#5e2f12'; g.lineWidth = 3; g.beginPath();
+    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 4 + (pas > 0 ? Math.PI / 8 : 0); g.moveTo(Math.cos(a) * 26, -28 + Math.sin(a) * 26); g.lineTo(-Math.cos(a) * 26, -28 - Math.sin(a) * 26); }
+    g.stroke();
+    g.beginPath(); g.arc(0, -28, 20, 0, Math.PI * 2); g.strokeStyle = '#5b5b62'; g.lineWidth = 4; g.stroke();
+    g.beginPath(); g.arc(0, -28, 9, 0, Math.PI * 2); g.fillStyle = '#c98a4b'; g.fill(); trace(g, 2);
+    yeuxFache(g, 0, -40);
   } else {
     g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -52); g.quadraticCurveTo(10, -70, 4, -84); g.stroke();
     g.fillStyle = '#7cc46b'; rondRect(g, -4, -96, 18, 14, 3); g.fill(); trace(g, 2);
@@ -406,6 +469,10 @@ function spriteDeco(g, d, x, sol, ouvert) {
     g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.moveTo(x - 40, sol); g.lineTo(x - 40, sol - 30); g.moveTo(x + 40, sol); g.lineTo(x + 40, sol - 30); g.stroke();
     rondRect(g, x - 50, sol - 36, 100, 10, 3); g.fillStyle = '#3f7d5a'; g.fill(); trace(g, 2.5);
     rondRect(g, x - 50, sol - 62, 100, 10, 3); g.fill(); trace(g, 2.5);
+  } else if (d.sorte === 'indice') {
+    // bouchon tombé au sol : un bloc invisible attend juste au-dessus
+    rondRect(g, x - 9, sol - 16, 18, 16, 3); g.fillStyle = '#c99a5b'; g.fill(); trace(g, 2);
+    g.fillStyle = '#e7c48d'; g.fillRect(x - 6, sol - 13, 12, 4);
   } else if (d.sorte === 'panneau') panneau(g, x, sol, d.texte);
   else if (d.sorte === 'parasol') parasol(g, x, sol, ouvert);
   else if (d.sorte === 'bistrot') bistrot(g, x, sol);
@@ -414,6 +481,13 @@ function spriteDeco(g, d, x, sol, ouvert) {
 // ---------- État du jeu ----------
 let etat = 'titre', jeu = null, tTitre = 0;
 const COLETTE = { w: 46, h: 104 };
+// carafe : +25 % ; mignonnette : −25 % et un saut 25 % plus haut (hauteur ∝ vitesse², d'où la racine)
+const GRANDE = { w: 56, h: 130, ech: 1.25 };
+const PETITE = { w: 36, h: 78, ech: 0.75, saut: Math.sqrt(1.25) };
+const ENNEMIS = {
+  eau: { w: 38, h: 80, v: 75 }, tisane: { w: 44, h: 52, v: 95 }, serveur: { w: 40, h: 108, v: 112 },
+  herisson: { w: 52, h: 40, v: 80 }, pastis: { w: 36, h: 84, v: 90 }, mouette: { w: 56, h: 40, v: 125 }, tonneauRoulant: { w: 52, h: 56, v: 150 },
+};
 const PHYS = { vitesse: 310, accelSol: 2200, accelAir: 1500, frein: 2600, gravite: 2100, saut: 1020, sautCoupe: 420, chuteMax: 1200, coyote: 0.1, tampon: 0.16 };
 
 // Ville la plus loin atteinte, gardée sur le téléphone ; ?monde=paris pour tester une ville directement
@@ -452,10 +526,13 @@ function ouvrirRegles(suite = null) {
   const bloc = (() => { const m = MONDES[monde]; if (!m.atlasX4) return ''; const c = document.createElement('canvas'); c.width = c.height = TILE; c.getContext('2d').drawImage(m.atlasX4, T.CAPSULE * TILE, 0, TILE, TILE, 0, 0, TILE, TILE); return icone(c); })();
   const lignes = [
     [icone(IMG.marche_01), "<b>Va jusqu'au bistrot</b>, tout à droite. ◀ ▶ pour marcher, touche la moitié droite de l'écran pour sauter."],
-    [sprite('e:eau0', 112, 140, 48, 132, g => spriteEnnemi(g, 'eau', -5)), "<b>Saute sur</b> l'eau plate, la tisane et les serveurs. Les toucher coûte une vie."],
+    [sprite('e:eau0', 112, 140, 48, 132, g => spriteEnnemi(g, 'eau', -5)), "<b>Saute sur</b> l'eau plate, la tisane, les serveurs, le pastis, les mouettes et les tonneaux. Les toucher coûte une vie."],
+    [sprite('e:herisson0', 112, 140, 48, 132, g => spriteEnnemi(g, 'herisson', -5)), "<b>Jamais sur le hérisson</b> : ses piquants font mal. Saute par-dessus."],
     [bloc, "<b>Cogne les blocs</b> par en dessous : ils cachent des surprises."],
     [sprite('o:suze', 64, 96, 32, 48, g => spriteObjet(g, 'suze')), "<b>Ramasse la Suze.</b> Suze + citron + glaçon d'affilée = Suze Tonic, +300."],
-    [sprite('o:carafe', 64, 96, 32, 48, g => spriteObjet(g, 'carafe')), "<b>La carafe te fait grandir</b> : tu casses les caisses en bois, et un coup ne fait que te rapetisser."],
+    [sprite('o:carafe', 64, 96, 32, 48, g => spriteObjet(g, 'carafe')), "<b>La carafe te fait grandir</b> de 25 % : tu casses les caisses en bois, et un coup ne fait que te rapetisser."],
+    [sprite('o:mignonnette', 64, 96, 32, 48, g => spriteObjet(g, 'mignonnette')), "<b>La mignonnette te rétrécit</b> de 25 % : tu sautes plus haut. Carafe et mignonnette s'annulent."],
+    [sprite('o:lettre-S', 64, 96, 32, 48, g => spriteObjet(g, 'lettre-S')), "<b>Trois secrets par ville</b> : un bloc invisible, une cage de caisses, une lettre. S, U, Z, E réunies : +1 vie et +1000."],
   ];
   $('regles-liste').innerHTML = lignes.map(([src, txt]) => `<div class="regle"><img src="${src}" alt="">${'<span>' + txt + '</span>'}</div>`).join('');
   $('regles').classList.add('ouvert'); $('regles').scrollTop = 0; $('regles-ok').focus({ preventScroll: true });
@@ -519,7 +596,7 @@ $('pseudo-publier').addEventListener('click', () => {
 $('pseudo-passer').addEventListener('click', fermerPseudo);
 $('pseudo-champ').addEventListener('keydown', e => { if (e.key === 'Enter') $('pseudo-publier').click(); });
 
-const NOMS_VILLES = { metz: 'Metz', paris: 'Paris', verdun: 'Verdun', marseille: 'Marseille', bordeaux: 'Bordeaux' };
+const NOMS_VILLES = { metz: 'Metz', paris: 'Paris', verdun: 'Verdun', marseille: 'Marseille', bordeaux: 'Bordeaux', fin: 'Bordeaux ✓' };
 const echapper = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 async function ouvrirClassement() {
   $('classement').classList.add('ouvert'); $('classement').scrollTop = 0;
@@ -551,27 +628,29 @@ function nouvellePartie(idx = progression, garde = null) {
   monde = idx;
   if (idx > progression || PARAM_MONDE < 0) { progression = Math.max(progression, idx); STOCK.ecrire('scb-ville', progression); }
   const M = MONDES[idx];
-  const L = G.genererValide(graine, { ville: M.id, niveau: idx, special: M.special });
+  const L = G.genererValide(graine, { ville: M.id, niveau: idx, special: M.special, lettre: M.lettre });
   const solY = c => G.surface(L, c) * TILE;
   jeu = {
-    L, monde: idx, grand: false, croissance: 0, t: 0, duree: garde ? garde.duree + garde.t : 0, score: garde ? garde.score : 0, vies: garde ? garde.vies : 3, bouteilles: garde ? garde.bouteilles : 0,
+    L, monde: idx, grand: false, petite: false, echAvant: 1, croissance: 0,
+    secrets: new Set(), secretsAvant: garde ? garde.secretsAvant + garde.secrets.size : 0, lettres: new Set(garde ? garde.lettres : []), t: 0, duree: garde ? garde.duree + garde.t : 0, score: garde ? garde.score : 0, vies: garde ? garde.vies : 3, bouteilles: garde ? garde.bouteilles : 0,
     pris: new Set(), etats: {}, bosses: {},
-    objets: L.objets.map(o => ({ ...o, x: o.c * TILE + 32, y: o.r * TILE + 32 })),
-    ennemis: L.ennemis.map(e => ({ ...e, x: e.c * TILE + 32, y: solY(e.c), vx: 0, vy: 0, w: { eau: 38, tisane: 44, serveur: 40 }[e.sorte], h: { eau: 80, tisane: 52, serveur: 108 }[e.sorte], dir: -1, mort: false, ecrase: 0, sautT: 1 + Math.random() })),
+    objets: L.objets.map(o => ({ ...o, sorte: o.sorte === 'lettre' ? 'lettre-' + o.lettre : o.sorte, x: o.c * TILE + 32, y: o.r * TILE + 32 })),
+    ennemis: L.ennemis.map(e => ({ ...e, x: e.c * TILE + 32, x0: e.c * TILE + 32, base: solY(e.c), y: solY(e.c) - (e.sorte === 'mouette' ? 140 : 0), vx: 0, vy: 0, w: ENNEMIS[e.sorte].w, h: ENNEMIS[e.sorte].h, dir: -1, mort: false, ecrase: 0, sautT: 1 + Math.random(), boule: false })),
     pop: [], particules: [], bulle: null, combo: {}, doree: 0,
     passageAtteint: false, reapparition: { x: L.depart.c * TILE + 32, y: solY(L.depart.c) },
     arriveeX: L.arrivee.c * TILE, camX: 0, fin: 0,
   };
   jeu.c = { x: jeu.reapparition.x, y: jeu.reapparition.y, vx: 0, vy: 0, sol: true, dir: 1, coyote: 0, tampon: 0, invuln: 0, anim: 0, reception: 0, ...COLETTE };
-  if (garde && garde.grand) { jeu.grand = true; jeu.c.w = GRANDE.w; jeu.c.h = GRANDE.h; }
+  if (garde && garde.grand) { jeu.grand = true; jeu.c.w = GRANDE.w; jeu.c.h = GRANDE.h; jeu.echAvant = GRANDE.ech; }
+  if (garde && garde.petite) { jeu.petite = true; jeu.c.w = PETITE.w; jeu.c.h = PETITE.h; jeu.echAvant = PETITE.ech; }
   prechauffer(L);
   dire(idx === 0 ? 'Oh bordel, ma Suze !' : `${M.ville} ! Elle est forcément là.`, 2.6);
 }
 function prechauffer(L) {
   for (const d of L.deco) for (const ouvert of d.sorte === 'parasol' ? [false, true] : [false]) dessinerDeco(d, -9999, -9999, ouvert);
   for (const o of L.objets) dessinerObjet(o.sorte, -9999, -9999, 0);
-  for (const s of ['suze', 'doree', 'verre', 'glacon', 'citron', 'cacahuete', 'carafe']) dessinerObjet(s, -9999, -9999, 0);
-  for (const e of L.ennemis) for (const t of [0, 0.13]) dessinerEnnemi({ ...e, ecrase: 0, dir: -1 }, -9999, -9999, t);
+  for (const s of ['suze', 'doree', 'verre', 'glacon', 'citron', 'cacahuete', 'carafe', 'mignonnette', 'vie']) dessinerObjet(s, -9999, -9999, 0);
+  for (const e of L.ennemis) for (const t of [0, 0.13]) for (const boule of [false, true]) dessinerEnnemi({ ...e, ecrase: 0, dir: -1, boule }, -9999, -9999, t);
   tuile(1, -9999, -9999); dessinerFond(0);
   halo(44, 'rgba(255,243,160,.75)'); halo(110, 'rgba(255,225,74,.7)');
 }
@@ -659,10 +738,12 @@ function commandes() {
 }
 
 // ---------- Physique et collisions sur la grille de tuiles ----------
+// le bloc invisible (T.CACHE) ne gêne ni la marche ni les ennemis : seule la tête de Colette, en montant, le trouve
 function solide(c, r) {
   if (c < 0 || c >= jeu.L.cols) return true;
-  return G.solide(jeu.L, c, r);
+  return G.solide(jeu.L, c, r) && jeu.L.tiles[r * jeu.L.cols + c] !== T.CACHE;
 }
+const cache = (c, r) => c >= 0 && c < jeu.L.cols && r >= 0 && r < ROWS && jeu.L.tiles[r * jeu.L.cols + c] === T.CACHE;
 function bougerX(e, dx) {
   e.x += dx;
   const r0 = Math.floor((e.y - e.h + 1) / TILE), r1 = Math.floor((e.y - 1) / TILE);
@@ -678,7 +759,8 @@ function bougerY(e, dy) {
     for (let c = c0; c <= c1; c++) if (solide(c, r) && r >= 0) { e.y = r * TILE; e.vy = 0; e.sol = true; return null; }
   } else if (dy < 0) {
     const r = Math.floor((e.y - e.h) / TILE), touches = [];
-    for (let c = c0; c <= c1; c++) if (r >= 0 && solide(c, r)) touches.push(c);
+    const venaitDessous = e === jeu.c && e.y - dy - e.h >= (r + 1) * TILE - 0.5;
+    for (let c = c0; c <= c1; c++) if (r >= 0 && (solide(c, r) || (venaitDessous && cache(c, r)))) touches.push(c);
     if (touches.length) {
       e.y = (r + 1) * TILE + e.h + 0.01; e.vy = 0;
       touches.sort((a, b) => Math.abs(a * TILE + 32 - e.x) - Math.abs(b * TILE + 32 - e.x));
@@ -690,10 +772,12 @@ function bougerY(e, dy) {
 function particules(x, y, n, coul, force = 220) {
   for (let k = 0; k < n; k++) { const a = Math.random() * Math.PI * 2; jeu.particules.push({ x, y, vx: Math.cos(a) * force * Math.random(), vy: Math.sin(a) * force * Math.random() - 120, t: 0.5 + Math.random() * 0.3, coul }); }
 }
-const POINTS = { suze: 100, verre: 20, glacon: 10, citron: 50, cacahuete: 0, doree: 0, carafe: 0 };
-function ramasser(sorte, x, y) {
-  jeu.score += POINTS[sorte];
-  if (POINTS[sorte]) jeu.pop.push({ x, y, t: 0.9, texte: '+' + POINTS[sorte] });
+const POINTS = { suze: 100, verre: 20, glacon: 10, citron: 50, cacahuete: 0, doree: 0, carafe: 0, mignonnette: 0, vie: 0, lettre: 100 };
+function ramasser(sorte, x, y, objet) {
+  const lettre = sorte.startsWith('lettre-') ? sorte.slice(7) : null, pts = POINTS[lettre ? 'lettre' : sorte];
+  jeu.score += pts;
+  if (pts) jeu.pop.push({ x, y, t: 0.9, texte: '+' + pts });
+  if (objet && objet.secret) jeu.secrets.add(objet.id.split(':')[0]);
   if (sorte === 'suze') { jeu.bouteilles++; SON.suze(); }
   else if (sorte === 'verre') SON.verre();
   else if (sorte === 'glacon') SON.glacon();
@@ -701,6 +785,15 @@ function ramasser(sorte, x, y) {
   else if (sorte === 'cacahuete') { jeu.vies = Math.min(5, jeu.vies + 1); SON.vie(); jeu.pop.push({ x, y, t: 1.2, texte: '+1 vie' }); }
   else if (sorte === 'doree') { jeu.doree = 8; SON.tonic(); dire('Millésime exceptionnel !'); }
   else if (sorte === 'carafe') grandir(x, y);
+  else if (sorte === 'mignonnette') retrecir(x, y);
+  else if (sorte === 'vie') { jeu.vies = Math.min(5, jeu.vies + 1); SON.vie(); jeu.pop.push({ x, y, t: 1.2, texte: '+1 vie' }); }
+  else if (lettre) {
+    jeu.lettres.add(lettre); SON.tonic();
+    if (jeu.lettres.size === 4) {
+      jeu.vies = Math.min(5, jeu.vies + 1); jeu.score += 1000;
+      jeu.pop.push({ x, y: y - 40, t: 2, texte: 'S-U-Z-E ! +1000 +1 vie', gros: true }); dire('Les quatre lettres ! Santé !');
+    } else dire(`Un ${lettre} doré ! Plus que ${4 - jeu.lettres.size}.`);
+  }
   particules(x, y, 8, sorte === 'glacon' ? '#c9ecff' : JAUNE, 160);
   // Combo Suze Tonic : la recette du dos de la bouteille (Suze, citron, glaçons)
   if (['suze', 'citron', 'glacon'].includes(sorte)) {
@@ -711,18 +804,31 @@ function ramasser(sorte, x, y) {
     }
   }
 }
-// La carafe de Suze fait grandir Colette ; touchée grande, elle rapetisse au lieu de perdre une vie
-const GRANDE = { w: 56, h: 135, ech: 1.3 };
+// La carafe fait grandir Colette, la mignonnette la rétrécit ; l'une annule l'autre.
+// Touchée grande ou petite, elle revient à sa taille normale au lieu de perdre une vie.
+const echColette = () => jeu.grand ? GRANDE.ech : jeu.petite ? PETITE.ech : 1;
+function taille(nouvelle) {
+  const c = jeu.c, d = nouvelle === 'grande' ? GRANDE : nouvelle === 'petite' ? PETITE : COLETTE;
+  jeu.echAvant = echColette(); jeu.grand = nouvelle === 'grande'; jeu.petite = nouvelle === 'petite';
+  jeu.croissance = 0.6; c.w = d.w; c.h = d.h;
+}
+function bonusTaille(x, y) { jeu.score += 200; jeu.pop.push({ x, y, t: 0.9, texte: '+200' }); SON.vie(); }
 function grandir(x, y) {
   const c = jeu.c;
-  if (jeu.grand) { jeu.score += 200; jeu.pop.push({ x, y, t: 0.9, texte: '+200' }); SON.vie(); return; }
-  jeu.grand = true; jeu.croissance = 0.6; c.w = GRANDE.w; c.h = GRANDE.h;
-  SON.vie(); dire('Une carafe entière ! Je suis au top.'); particules(c.x, c.y - 70, 14, JAUNE);
+  if (jeu.grand) return bonusTaille(x, y);
+  if (jeu.petite) { taille('normale'); SON.vie(); dire('Carafe et mignonnette : on est quittes.'); return; }
+  taille('grande'); SON.vie(); dire('Une carafe entière ! Je suis au top.'); particules(c.x, c.y - 70, 14, JAUNE);
+}
+function retrecir(x, y) {
+  const c = jeu.c;
+  if (jeu.petite) return bonusTaille(x, y);
+  if (jeu.grand) { taille('normale'); SON.vie(); dire('Mignonnette et carafe : on est quittes.'); return; }
+  taille('petite'); SON.vie(); dire('Une mignonnette ! Je saute comme une bulle.'); particules(c.x, c.y - 40, 10, JAUNE);
 }
 function rapetisser() {
-  const c = jeu.c;
-  jeu.grand = false; jeu.croissance = 0.6; c.w = COLETTE.w; c.h = COLETTE.h; c.invuln = 1.8;
-  SON.aie(); dire('Ouf, juste une gorgée de moins.', 1.8);
+  const grande = jeu.grand;
+  taille('normale'); jeu.c.invuln = 1.8;
+  SON.aie(); dire(grande ? 'Ouf, juste une gorgée de moins.' : 'Hop, retour à ma taille.', 1.8);
 }
 function casserCaisse(c, r) {
   const L = jeu.L, i = r * L.cols + c;
@@ -735,7 +841,8 @@ function casserCaisse(c, r) {
 function cognerBloc(c, r) {
   const L = jeu.L, i = r * L.cols + c, t = L.tiles[i];
   jeu.bosses[i] = 0.14;
-  if (t === T.CAPSULE) {
+  if (t === T.CACHE) { jeu.secrets.add('b' + i); jeu.pop.push({ x: c * TILE + 32, y: r * TILE - 40, t: 1.2, texte: 'Bloc secret !', gros: true }); }
+  if (t === T.CAPSULE || t === T.CACHE) {
     L.tiles[i] = T.CAPSULE_VIDE;
     const sorte = L.contenus[i] || 'suze';
     jeu.pop.push({ x: c * TILE + 32, y: r * TILE - 10, t: 0.7, objet: sorte });
@@ -749,7 +856,7 @@ function perdreVie(cause) {
   jeu.vies--; SON.aie();
   if (jeu.vies <= 0) { etat = 'gameover'; jeu.fin = 0; enregistrer(); return; }
   if (cause === 'chute') {
-    const c = jeu.c; jeu.grand = false; c.w = COLETTE.w; c.h = COLETTE.h; c.x = jeu.reapparition.x; c.y = jeu.reapparition.y; c.vx = 0; c.vy = 0;
+    const c = jeu.c; jeu.grand = false; jeu.petite = false; jeu.echAvant = 1; c.w = COLETTE.w; c.h = COLETTE.h; c.x = jeu.reapparition.x; c.y = jeu.reapparition.y; c.vx = 0; c.vy = 0;
     dire('On ne va quand même pas s\'arrêter là.', 2.6);
   } else dire('Aïe ! Ça pique, l\'eau plate.', 1.8);
   jeu.c.invuln = 1.8;
@@ -759,7 +866,7 @@ function enregistrer() {
   records.sort((a, b) => b.score - a.score); records = records.slice(0, 5);
   STOCK.ecrire('scb-records', records);
   // proposé au classement commun quand le joueur quitte l'écran de fin
-  if (jeu.score > 0) jeu.aPublier = { score: jeu.score, ville: MONDES[jeu.monde].id, duree_s: Math.max(1, Math.round(jeu.duree + jeu.t)) };
+  if (jeu.score > 0) jeu.aPublier = { score: jeu.score, ville: jeu.finale ? 'fin' : MONDES[jeu.monde].id, duree_s: Math.max(1, Math.round(jeu.duree + jeu.t)) };
 }
 
 function maj(dt) {
@@ -775,7 +882,7 @@ function maj(dt) {
   c.coyote = c.sol ? PHYS.coyote : c.coyote - dt;
   if (sautAppui) { c.tampon = PHYS.tampon; sautAppui = false; }
   else c.tampon -= dt;
-  if (c.tampon > 0 && c.coyote > 0) { c.vy = -PHYS.saut; c.tampon = 0; c.coyote = 0; c.sol = false; SON.saut(); }
+  if (c.tampon > 0 && c.coyote > 0) { c.vy = -PHYS.saut * (J.petite ? PETITE.saut : 1); c.tampon = 0; c.coyote = 0; c.sol = false; SON.saut(); }
   if (!k.s && c.vy < -PHYS.sautCoupe) c.vy = -PHYS.sautCoupe;
   c.vy = Math.min(PHYS.chuteMax, c.vy + PHYS.gravite * dt);
   const basAvant = c.y, etaitAuSol = c.sol;
@@ -785,7 +892,7 @@ function maj(dt) {
   if (coup) {
     const t = J.L.tiles[coup.r * J.L.cols + coup.c];
     if (t === T.CAISSE && J.grand) casserCaisse(coup.c, coup.r);
-    else if (t === T.CAPSULE || t === T.BRIQUE || t === T.CAPSULE_VIDE || t === T.CAISSE) cognerBloc(coup.c, coup.r);
+    else if (t === T.CAPSULE || t === T.BRIQUE || t === T.CAPSULE_VIDE || t === T.CAISSE || t === T.CACHE) cognerBloc(coup.c, coup.r);
   }
   if (c.sol && !etaitAuSol) { c.reception = 0.1; particules(c.x, c.y, 5, '#e8dcc0', 90); }
   c.reception -= dt; c.invuln -= dt; J.doree -= dt; J.croissance -= dt;
@@ -796,14 +903,20 @@ function maj(dt) {
   // objets
   for (const o of J.objets) {
     if (J.pris.has(o.id)) continue;
-    if (Math.abs(o.x - c.x) < c.w / 2 + 18 && o.y > c.y - c.h - 18 && o.y < c.y + 10) { J.pris.add(o.id); ramasser(o.sorte, o.x, o.y); }
+    if (Math.abs(o.x - c.x) < c.w / 2 + 18 && o.y > c.y - c.h - 18 && o.y < c.y + 10) { J.pris.add(o.id); ramasser(o.sorte, o.x, o.y, o); }
   }
   // ennemis : actifs seulement près de l'écran, pour qu'ils ne tombent pas tous dans les trous
   for (const e of J.ennemis) {
     if (e.ecrase > 0) { e.ecrase -= dt; continue; }
     if (e.mort) continue;
     if (Math.abs(e.x - c.x) > W * 1.1) continue;
-    const v = { eau: 75, tisane: 95, serveur: 112 }[e.sorte];
+    let v = ENNEMIS[e.sorte].v;
+    if (e.sorte === 'mouette') {
+      // vole au-dessus des trous, en vagues, assez haut pour que Colette normale passe dessous
+      if (bougerX(e, e.dir * v * dt) || Math.abs(e.x - e.x0) > 6 * TILE) e.dir = e.x < e.x0 ? 1 : -1;
+      e.y = e.base - 140 - Math.sin(J.t * 2.6 + e.c) * 25;
+    } else {
+    if (e.sorte === 'herisson') { e.sautT -= dt; if (e.sautT <= 0) { e.boule = !e.boule; e.sautT = e.boule ? 1.2 : 2.4; } if (e.boule) v = 170; }
     if (e.sorte === 'tisane') {
       e.sautT -= dt;
       if (e.sol && e.sautT <= 0) { e.vy = -620; e.sautT = 1.3; e.sol = false; }
@@ -815,14 +928,20 @@ function maj(dt) {
     // demi-tour au bord d'un trou
     if (e.sol) { const devant = Math.floor((e.x + e.dir * (e.w / 2 + 2)) / TILE), dessous = Math.floor(e.y / TILE); if (!solide(devant, dessous)) e.dir *= -1; }
     if (e.y > H + 100) e.mort = true;
+    }
     // contact avec Colette
     const chevauche = Math.abs(e.x - c.x) < (e.w + c.w) / 2 - 4 && c.y > e.y - e.h + 6 && c.y - c.h < e.y - 4;
     if (!chevauche) continue;
     if (J.doree > 0) { e.mort = true; e.ecrase = 0.5; J.score += 50; SON.ecrase(); particules(e.x, e.y - 30, 10, '#fff3a0'); continue; }
-    if (c.vy > 0 && basAvant <= e.y - e.h + 26) {
+    const dessus = c.vy > 0 && basAvant <= e.y - e.h + 26;
+    if (dessus && e.sorte === 'herisson') {
+      // les piquants : Colette rebondit et se pique
+      c.vy = -560;
+      if (c.invuln <= 0) { if (J.grand || J.petite) rapetisser(); else perdreVie('ennemi'); if (etat !== 'jeu') return; dire('Ouille ! Un hérisson, ça se saute.', 1.8); }
+    } else if (dessus) {
       e.mort = true; e.ecrase = 0.5; c.vy = k.s ? -820 : -560; J.score += 50; SON.ecrase();
       J.pop.push({ x: e.x, y: e.y - e.h, t: 0.8, texte: '+50' }); particules(e.x, e.y - 20, 8, '#fff');
-    } else if (c.invuln <= 0) { if (J.grand) rapetisser(); else perdreVie('ennemi'); if (etat !== 'jeu') return; c.vy = -380; c.vx = (c.x < e.x ? -1 : 1) * 260; }
+    } else if (c.invuln <= 0) { if (J.grand || J.petite) rapetisser(); else perdreVie('ennemi'); if (etat !== 'jeu') return; c.vy = -380; c.vx = (c.x < e.x ? -1 : 1) * 260; }
   }
   // point de passage
   if (!J.passageAtteint && c.x > J.L.passage.c * TILE) {
@@ -830,7 +949,11 @@ function maj(dt) {
     SON.passage(); dire('EH, TU SUZE ?'); particules(c.x, c.y - 140, 14, JAUNE);
   }
   // arrivée au bistrot
-  if (c.x >= J.arriveeX) { etat = 'victoire'; J.fin = 0; J.score += 500 + J.vies * 200; if (!MONDES[J.monde + 1]) enregistrer(); SON.victoire(); }
+  if (c.x >= J.arriveeX) {
+    etat = 'victoire'; J.fin = 0; J.score += 500 + J.vies * 200;
+    if (!MONDES[J.monde + 1]) { J.finale = true; STOCK.ecrire('scb-fini', true); enregistrer(); }
+    SON.victoire();
+  }
   // effets
   for (const p of J.particules) { p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; }
   J.particules = J.particules.filter(p => p.t > 0);
@@ -895,7 +1018,7 @@ function dessinerMonde() {
   }
   const c0 = Math.max(0, Math.floor(cam / TILE)), c1 = Math.min(L.cols - 1, Math.floor((cam + W) / TILE) + 1);
   for (let r = 0; r < ROWS; r++) for (let c = c0; c <= c1; c++) {
-    const i = r * L.cols + c, t = L.tiles[i]; if (!t) continue;
+    const i = r * L.cols + c, t = L.tiles[i]; if (!t || t === T.CACHE) continue;
     const b = J.bosses[i] ? -Math.sin((0.14 - J.bosses[i]) / 0.14 * Math.PI) * 12 : 0;
     tuile(t, c * TILE, r * TILE + Math.round(b / PX) * PX);
     if (t === T.SOL || t === T.TERRE) {
@@ -917,7 +1040,7 @@ function dessinerMonde() {
   else if (!clignote) {
     // pendant la transformation, Colette alterne entre les deux tailles, comme dans le jeu de référence
     const alterne = J.croissance > 0 && Math.floor(J.croissance * 16) % 2 === 0;
-    dessinerColette(frameColette(c), c.x, c.y, c.dir, ECH_COLETTE * ((J.grand !== alterne) ? GRANDE.ech : 1));
+    dessinerColette(frameColette(c), c.x, c.y, c.dir, ECH_COLETTE * (alterne ? J.echAvant : echColette()));
   }
   for (const p of J.particules) { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.fillStyle = p.coul; ctx.fillRect(Math.round(p.x / PXO) * PXO - 4, Math.round(p.y / PXO) * PXO - 4, 8, 8); }
   ctx.globalAlpha = 1;
@@ -930,6 +1053,7 @@ function dessinerHUD() {
   for (let k = 0; k < Math.max(3, J.vies); k++) coeur(x0 + k * 40, 44, k < J.vies);
   bouteille(ctx, x0 + 8, 96, 0.62, '#9a4a12', IVOIRE);
   texteContour('× ' + J.bouteilles, x0 + 58, 98, 28, IVOIRE, 7);
+  if (J.lettres.size) [...'SUZE'].forEach((l, k) => texteContour(l, x0 + 4 + k * 30, 146, 28, J.lettres.has(l) ? JAUNE : 'rgba(255,246,224,.35)', 6));
   texteContour(String(J.score).padStart(6, '0'), W / 2, 44, 34, IVOIRE, 8);
   texteContour(MONDES[J.monde].ville.toUpperCase(), W / 2, 88, 22, JAUNE, 6);
   const ui = UI();
@@ -966,7 +1090,7 @@ function ecranTitre(dt) {
   if (Math.floor(tTitre * 2) % 2 === 0) texteContour(suite, cx, 450, 34, IVOIRE, 8);
   if (progression > 0) {
     const b = BTN_METZ(); rondRect(ctx, b.x, b.y, b.w, b.h, 26); ctx.fillStyle = IVOIRE; ctx.fill(); trace(ctx, 3);
-    ctx.fillStyle = INK; ctx.font = `800 36px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Recommencer à Metz', b.x + b.w / 2, b.y + b.h / 2 + 1);
+    ctx.fillStyle = INK; ctx.font = `800 36px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(STOCK.lire('scb-fini', false) ? 'Rejouer depuis Metz' : 'Recommencer à Metz', b.x + b.w / 2, b.y + b.h / 2 + 1);
   }
   if (records.length) {
     texteContour('Meilleurs scores', cx, 520, 22, JAUNE, 6);
@@ -978,15 +1102,46 @@ function ecranTitre(dt) {
   // podium : trois marches, la plus haute au milieu
   boutonRond(ui.podium, b => { ctx.fillRect(b.x - 18, b.y - 2, 12, 16); ctx.fillRect(b.x - 6, b.y - 14, 12, 28); ctx.fillRect(b.x + 6, b.y + 4, 12, 10); });
 }
+// Fin de la campagne, à Bordeaux : terrasse en fête, la bouteille retrouvée, puis le classement
+function finale() {
+  const t = jeu.fin, cx = W * 0.62;
+  voile(0.5);
+  ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, 30); ctx.quadraticCurveTo(W / 2, 140, W, 30); ctx.stroke();
+  for (let k = 1; k < 18; k++) {
+    const u = k / 18, y = (1 - u) * (1 - u) * 30 + 2 * (1 - u) * u * 140 + u * u * 30;
+    ctx.fillStyle = (k + Math.floor(t * 3)) % 3 ? JAUNE : ORANGE; ctx.beginPath(); ctx.arc(u * W, y + 12, 10, 0, Math.PI * 2); ctx.fill(); trace(ctx, 2);
+  }
+  // confettis aux couleurs de la Suze
+  for (let k = 0; k < 110; k++) {
+    const vit = 80 + (k * 53) % 140, y = (t * vit + k * 97) % (H + 40) - 20, x = (k * 137.5) % W + Math.sin(t * 2 + k) * 26;
+    ctx.fillStyle = [JAUNE, ORANGE, IVOIRE, '#9a4a12'][k % 4];
+    ctx.fillRect(Math.round(x / PXO) * PXO, Math.round(y / PXO) * PXO, 10, k % 3 ? 6 : 10);
+  }
+  const tx = SAFE_L + W * 0.17;
+  rondRect(ctx, tx + 40, 470, 200, 16, 5); ctx.fillStyle = '#f3e2b8'; ctx.fill(); trace(ctx, 3);
+  ctx.fillStyle = '#5b5b62'; ctx.fillRect(tx + 132, 486, 16, 104); ctx.fillRect(tx + 100, 584, 80, 8);
+  ctx.drawImage(halo(110, 'rgba(255,225,74,.5)'), tx + 30, 308);
+  bouteille(ctx, tx + 140, 418, 1.5, '#9a4a12', IVOIRE);
+  dessinerColette('victoire_01', tx - 20, 600, 1, 1.25);
+  texteContour('L\'heure de la Suze est arrivée !', cx, 190, 50, JAUNE, 10);
+  texteContour('Cinq villes, une bouteille, zéro regret.', cx, 252, 28, IVOIRE, 7);
+  texteContour('Colette a retrouvé sa Suze.', cx, 290, 28, IVOIRE, 7);
+  const duree = Math.round(jeu.duree + jeu.t);
+  texteContour('Score : ' + jeu.score + '   ·   Suze : ' + jeu.bouteilles, cx, 355, 32, IVOIRE, 8);
+  texteContour(`Secrets : ${jeu.secretsAvant + jeu.secrets.size}/15   ·   ${Math.floor(duree / 60)} min ${String(duree % 60).padStart(2, '0')}`, cx, 402, 28, IVOIRE, 7);
+  texteContour('Santé ! (avec modération, évidemment)', cx, 458, 26, JAUNE, 6);
+  if (t > 1.2 && Math.floor(t * 2) % 2 === 0) texteContour('Touche l\'écran : ton nom au classement', cx, 530, 30, IVOIRE, 8);
+}
 function ecranFin() {
+  if (etat === 'victoire' && jeu.finale) return finale();
   voile(0.6);
   if (etat === 'victoire') {
     dessinerColette('victoire_01', W / 2 - 300, 560, 1, 1.5);
     texteContour('Millésime exceptionnel !', W / 2 + 120, 170, 54, JAUNE, 10);
     texteContour('Colette a traversé ' + MONDES[jeu.monde].ville, W / 2 + 120, 245, 30, IVOIRE, 7);
-    texteContour('Score : ' + jeu.score + '   ·   Suze : ' + jeu.bouteilles, W / 2 + 120, 320, 34, IVOIRE, 8);
-    const prochaine = MONDES[jeu.monde + 1];
-    texteContour(prochaine ? `Prochain arrêt : ${prochaine.ville} !` : `Prochain arrêt : ${A_VENIR[0]}… bientôt`, W / 2 + 120, 395, 28, IVOIRE, 7);
+    texteContour('Score : ' + jeu.score + '   ·   Suze : ' + jeu.bouteilles, W / 2 + 120, 310, 34, IVOIRE, 8);
+    texteContour(`Secrets trouvés : ${jeu.secrets.size}/3`, W / 2 + 120, 360, 28, JAUNE, 7);
+    texteContour(`Prochain arrêt : ${MONDES[jeu.monde + 1].ville} !`, W / 2 + 120, 410, 28, IVOIRE, 7);
   } else {
     dessinerColette('perte_01', W / 2 - 300, 520, 1, 1.5);
     texteContour('L\'apéro est terminé.', W / 2 + 120, 200, 56, JAUNE, 10);

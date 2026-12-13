@@ -3,10 +3,13 @@
 (function (root) {
   'use strict';
   const TILE = 64, ROWS = 12, CHUNK = 20, SOL = 9;
-  const T = { VIDE: 0, SOL: 1, TERRE: 2, BRIQUE: 3, CAPSULE: 4, CAPSULE_VIDE: 5, TONNEAU: 6, PIERRE: 7, CAISSE: 8 };
+  const T = { VIDE: 0, SOL: 1, TERRE: 2, BRIQUE: 3, CAPSULE: 4, CAPSULE_VIDE: 5, TONNEAU: 6, PIERRE: 7, CAISSE: 8, CACHE: 9 };
   // Limites tirées de la physique de Colette (saut ≈ 250 px de haut, ≈ 300 px de portée) : un trou de 3 tuiles = 192 px
-  // Colette grande (carafe) mesure 135 px : il lui faut 3 tuiles libres sous un plafond
+  // Colette grande (carafe) mesure 130 px : il lui faut 3 tuiles libres sous un plafond
   const MAX_TROU = 3, MAX_MARCHE = 2, HAUTEUR_COLETTE = 3;
+  // Saut normal ≈ 248 px (3,9 tuiles) ; mignonnette ≈ 310 px (4,8 tuiles) : une corniche 4 tuiles plus haut
+  // que l'appui ne se prend qu'en mignonnette, quelle que soit la taille du corps (ce sont les pieds qui comptent)
+  const CORNICHE = 4;
 
   function mulberry32(a) {
     return function () {
@@ -20,15 +23,19 @@
   // Options du monde en cours : niveau (0 = Metz) et ennemi propre à la ville.
   // Metz ne tire aucun nombre aléatoire de plus : ses parcours restent ceux de la v1.
   let OPT = {};
-  function sorteEnnemi(rng, base) { return OPT.special && rng() < 0.4 ? OPT.special : base; }
+  const entier = (rng, a, b) => a + Math.floor(rng() * (b - a + 1));
+  const pioche = (rng, tab) => tab[Math.floor(rng() * tab.length)];
+  function sorteEnnemi(rng, base) {
+    if (!OPT.special || rng() >= 0.4) return base;
+    return Array.isArray(OPT.special) ? pioche(rng, OPT.special) : OPT.special;
+  }
   function chunkVide() {
     return { sol: new Array(CHUNK).fill(SOL), solides: [], objets: [], ennemis: [], deco: [] };
   }
-  const entier = (rng, a, b) => a + Math.floor(rng() * (b - a + 1));
-  const pioche = (rng, tab) => tab[Math.floor(rng() * tab.length)];
+
   function contenuCapsule(rng) {
     const r = rng();
-    return r < 0.5 ? 'suze' : r < 0.62 ? 'carafe' : r < 0.8 ? 'citron' : r < 0.9 ? 'cacahuete' : 'doree';
+    return r < 0.48 ? 'suze' : r < 0.58 ? 'carafe' : r < 0.66 ? 'mignonnette' : r < 0.82 ? 'citron' : r < 0.91 ? 'cacahuete' : 'doree';
   }
   function rangeeDeBlocs(rng, ch, c0, longueur, ligne) {
     const capsuleForcee = entier(rng, 0, longueur - 1);
@@ -94,6 +101,39 @@
       decoAuSol(rng, ch, [2, 18]);
     },
   };
+  // Secrets : trois par ville, chacun dans un tronçon réservé, sans ennemi, au sol plat.
+  const SECRETS = {
+    // bloc invisible : rien ne le montre sauf un bouchon posé au sol juste dessous
+    bloc(rng, ch) {
+      const c = entier(rng, 8, 11);
+      ch.solides.push({ c, r: SOL - 4, t: T.CACHE, contenu: pioche(rng, ['carafe', 'mignonnette', 'doree']) });
+      ch.deco.push({ c, sorte: 'indice' });
+      ch.secret = { type: 'bloc', c, r: SOL - 4 };
+      if (rng() < 0.6) arcDeGlacons(ch, 14, 4, SOL - 2);
+      decoAuSol(rng, ch, [2, 17]);
+    },
+    // cage de caisses : plancher, toit et côtés en caisses ; seule Colette grande casse le plancher par en dessous
+    cage(rng, ch) {
+      const vie = rng() < 0.25;
+      for (let c = 8; c <= 12; c++) {
+        ch.solides.push({ c, r: SOL - 4, t: T.CAISSE }, { c, r: SOL - 6, t: T.CAISSE });
+        if (!vie || c === 10) ch.objets.push({ c, r: SOL - 5, sorte: vie ? 'vie' : 'suze', secret: true });
+      }
+      ch.solides.push({ c: 7, r: SOL - 5, t: T.CAISSE }, { c: 13, r: SOL - 5, t: T.CAISSE });
+      ch.secret = { type: 'cage', c: 8, r: SOL - 5 };
+      decoAuSol(rng, ch, [2, 17]);
+    },
+    // lettre S, U, Z ou E sur une corniche : la mignonnette du bloc voisin permet de sauter assez haut
+    lettre(rng, ch) {
+      ch.solides.push({ c: 2, r: SOL - 4, t: T.CAPSULE, contenu: 'mignonnette' });
+      ch.solides.push({ c: 8, r: SOL - 1, t: T.TONNEAU });
+      for (let c = 10; c <= 12; c++) ch.solides.push({ c, r: SOL - 1 - CORNICHE, t: T.PIERRE });
+      ch.objets.push({ c: 11, r: SOL - 2 - CORNICHE, sorte: 'lettre', lettre: OPT.lettre, secret: true });
+      ch.secret = { type: 'lettre', c: 11, r: SOL - 2 - CORNICHE, appui: 8, corniche: [10, 12] };
+      decoAuSol(rng, ch, [5, 16]);
+    },
+  };
+
   const POIDS = [['plat', 3], ['trou', 3], ['marches', 2], ['tonneaux', 2], ['plateformes', 2]];
 
   function patronPondere(rng) {
@@ -133,13 +173,17 @@
     const contenus = {};
     const L = { graine, ville: OPT.ville || 'metz', TILE, ROWS, cols, largeur: cols * TILE, tiles, contenus, objets: [], ennemis: [], deco: [] };
     const iPassage = Math.floor(nbChunks / 2);
+    // la cage vient juste après la carafe garantie ; Metz n'a pas de lettre : un second bloc invisible
+    const iSecrets = { 2: 'bloc', [iPassage + 1]: 'cage', [nbChunks - 3]: OPT.lettre ? 'lettre' : 'bloc' };
     const patrons = [];
+    L.secrets = [];
     for (let i = 0; i < nbChunks; i++) {
       const ch = chunkVide();
       let nom;
       if (i === 0) { nom = 'depart'; depart(ch); }
       else if (i === nbChunks - 1) { nom = 'arrivee'; arrivee(ch); }
       else if (i === iPassage) { nom = 'passage'; pointDePassage(ch); }
+      else if (iSecrets[i]) { nom = 'secret-' + iSecrets[i]; SECRETS[iSecrets[i]](rng, ch); }
       else {
         nom = patronPondere(rng);
         if (nom === patrons[patrons.length - 1] && nom !== 'plat') nom = patronPondere(rng);
@@ -156,7 +200,12 @@
         tiles[s.r * cols + base + s.c] = s.t;
         if (s.contenu) contenus[s.r * cols + base + s.c] = s.contenu;
       }
-      ch.objets.forEach((o, k) => L.objets.push({ id: `${i}:o${k}`, c: base + o.c, r: o.r, sorte: o.sorte }));
+      ch.objets.forEach((o, k) => L.objets.push({ id: `${i}:o${k}`, c: base + o.c, r: o.r, sorte: o.sorte, lettre: o.lettre, secret: o.secret }));
+      if (ch.secret) {
+        const sc = Object.assign({}, ch.secret, { c: base + ch.secret.c });
+        if (sc.appui !== undefined) { sc.appui += base; sc.corniche = sc.corniche.map(x => x + base); }
+        L.secrets.push(sc);
+      }
       ch.ennemis.forEach((e, k) => L.ennemis.push({ id: `${i}:e${k}`, c: base + e.c, sorte: e.sorte }));
       ch.deco.forEach(d => L.deco.push({ c: base + d.c, sorte: d.sorte, texte: d.texte }));
       if (nom === 'passage') L.passage = { c: base + 10 };
@@ -215,6 +264,39 @@
     if (!L.arrivee || s[L.arrivee.c] === null) err.push('arrivée absente ou sans sol');
     if (!L.passage || s[L.passage.c] === null) err.push('point de passage absent ou sans sol');
     if (s[L.depart.c] === null) err.push('départ sans sol');
+    for (const e of verifierSecrets(L, s)) err.push(e);
+    return err;
+  }
+
+  // Chaque secret doit être atteignable, et seulement de la façon prévue
+  function verifierSecrets(L, s) {
+    const err = [];
+    const t = (c, r) => (r >= 0 && r < ROWS && c >= 0 && c < L.cols) ? L.tiles[r * L.cols + c] : T.VIDE;
+    if (!L.secrets || L.secrets.length !== 3) err.push(`${L.secrets ? L.secrets.length : 0} secret(s) au lieu de 3`);
+    for (const x of L.secrets || []) {
+      if (x.type === 'bloc') {
+        // 3 tuiles libres sous le bloc, sol dessous : on peut sauter et le cogner
+        if (t(x.c, x.r) !== T.CACHE || s[x.c] !== x.r + 4) err.push(`bloc invisible ${x.c} : pas cognable depuis le sol`);
+      } else if (x.type === 'cage') {
+        for (let c = x.c; c < x.c + 5; c++) {
+          if (t(c, x.r + 1) !== T.CAISSE || t(c, x.r - 1) !== T.CAISSE) err.push(`cage ${c} : plancher ou toit manquant`);
+          if (s[c] !== x.r + 5) err.push(`cage ${c} : Colette grande ne peut pas cogner le plancher`);
+        }
+        if (t(x.c - 1, x.r) !== T.CAISSE || t(x.c + 5, x.r) !== T.CAISSE) err.push(`cage ${x.c} : côté ouvert`);
+      } else if (x.type === 'lettre') {
+        const haut = x.r + 1;
+        if (s[x.appui] - haut !== CORNICHE) err.push(`lettre ${x.c} : corniche pas à ${CORNICHE} tuiles de l'appui`);
+        for (let c = x.corniche[0]; c <= x.corniche[1]; c++) if (t(c, haut) !== T.PIERRE) err.push(`lettre ${x.c} : corniche trouée`);
+        if (x.corniche[0] - x.appui - 1 > 2) err.push(`lettre ${x.c} : corniche trop loin de l'appui`);
+        // aucun autre appui à portée de saut ne doit être à moins de 4 tuiles sous la corniche : sinon Colette normale y monte
+        for (let c = x.corniche[0] - 6; c <= x.corniche[1] + 6; c++) {
+          if (c >= x.corniche[0] && c <= x.corniche[1]) continue;
+          let r = 0; while (r < ROWS && t(c, r) === T.VIDE) r++;
+          if (r < ROWS && r - haut < CORNICHE) err.push(`lettre ${x.c} : appui trop haut en colonne ${c}`);
+        }
+        if (!L.objets.some(o => o.sorte === 'mignonnette') && !Object.values(L.contenus).includes('mignonnette')) err.push('aucune mignonnette dans la ville');
+      }
+    }
     return err;
   }
 
@@ -227,5 +309,5 @@
     throw new Error('aucun parcours valide');
   }
 
-  root.SCBGen = { generer, genererValide, valider, surface, solide, T, TILE, ROWS, CHUNK, SOL, MAX_TROU, MAX_MARCHE };
+  root.SCBGen = { generer, genererValide, valider, surface, solide, T, TILE, ROWS, CHUNK, SOL, MAX_TROU, MAX_MARCHE, CORNICHE };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

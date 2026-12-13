@@ -4,8 +4,9 @@
 // POST /scores            → { pseudo, score, ville, duree_s } ; contrôles anti-triche ci-dessous
 
 const ORIGINES = ['https://joaofmsilva1979.github.io', 'http://127.0.0.1:8765', 'http://localhost:8765'];
-const VILLES = ['metz', 'paris', 'verdun', 'marseille', 'bordeaux'];
-// 6 300 points au plus par ville d'après le générateur (300 graines, tout ramassé, tout écrasé) : marge incluse
+const VILLES = ['metz', 'paris', 'verdun', 'marseille', 'bordeaux', 'fin'];  // fin = campagne terminée à Bordeaux
+// v10 : cumul maximal de la campagne 6 300 / 12 860 / 19 420 / 25 980 / 33 750 (tools/score-max.mjs, 300 graines,
+// tout ramassé, cassé, écrasé, secrets compris) ; 8 000 × rang de la ville garde au moins 18 % de marge
 const MAX_PAR_VILLE = 8000;
 const MAX_POINTS_PAR_SECONDE = 150;
 const DUREE_MIN_S = 5;
@@ -83,7 +84,7 @@ export default {
       const score = d.score, duree = d.duree_s;
       if (!Number.isInteger(score) || score < 0) return reponse({ erreur: 'score invalide' }, 400, origine);
       if (!Number.isInteger(duree) || duree < DUREE_MIN_S || duree > 6 * 3600) return reponse({ erreur: 'durée invalide' }, 400, origine);
-      if (score > MAX_PAR_VILLE * (iVille + 1)) return reponse({ erreur: 'score impossible pour cette ville' }, 400, origine);
+      if (score > MAX_PAR_VILLE * (Math.min(iVille, 4) + 1)) return reponse({ erreur: 'score impossible pour cette ville' }, 400, origine);
       if (score / duree > MAX_POINTS_PAR_SECONDE) return reponse({ erreur: 'score trop rapide' }, 400, origine);
       if (!env.SEL) return reponse({ erreur: 'serveur mal configuré' }, 500, origine);
 
