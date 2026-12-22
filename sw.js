@@ -1,6 +1,6 @@
 // Réseau d'abord : chaque mise en ligne arrive tout de suite ; le cache ne sert que hors connexion
-const CACHE = 'colette-v10';
-const FILES = ['./', './index.html', './gen.js?v=10', './manifest.webmanifest',
+const CACHE = 'colette-v11';
+const FILES = ['./', './index.html', './confidentialite.html', './gen.js?v=11', './manifest.webmanifest',
   './assets/metz/fond.webp',
   './assets/metz/tuiles.png',
   './assets/paris/fond.webp',
@@ -46,7 +46,8 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    // les autres jeux de joaofmsilva1979.github.io partagent ce stockage : ne vider que les anciens caches de Colette
+    .then(keys => Promise.all(keys.filter(k => k.startsWith('colette-') && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 

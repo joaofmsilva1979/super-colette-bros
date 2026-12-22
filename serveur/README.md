@@ -6,6 +6,8 @@ Compte : Cloudflare de João (offre gratuite). Base D1 `colette-classement`, ré
 ## Ce qui est gardé
 Pseudo, score, dernière ville, durée de la partie, date, et une empreinte de l'adresse IP (SHA-256 salé, 24 caractères) qui sert seulement à limiter les envois. Jamais l'adresse IP elle-même, ni e-mail, ni compte.
 
+Toutes les 15 minutes, un cron (`scheduled` dans worker.js, `[triggers]` dans wrangler.toml) vide les empreintes de plus d'une heure. C'est un UPDATE : aucun score n'est supprimé. La page `confidentialite.html` le promet : ne pas retirer l'un sans changer l'autre.
+
 ## Règles (worker.js)
 - Envoi accepté seulement depuis le jeu (github.io, ou 127.0.0.1:8765 en test).
 - Score ≤ 8 000 × nombre de villes jouées (6 300 au plus mesuré par ville sur 300 graines).
@@ -35,4 +37,6 @@ Effacer tous les scores d'un pseudo :
     npx wrangler d1 execute colette-classement --local --file schema.sql
     npx wrangler dev --local --port 8787 --ip 127.0.0.1
 
-puis ouvrir le jeu avec `?classement=http://127.0.0.1:8787/scores`.
+Tester l'effacement : ajouter `--test-scheduled` à `wrangler dev`, puis `curl "http://127.0.0.1:8787/__scheduled?cron=*/15+*+*+*+*"`.
+
+Pour jouer avec ce service, ouvrir le jeu avec `?classement=http://127.0.0.1:8787/scores`.

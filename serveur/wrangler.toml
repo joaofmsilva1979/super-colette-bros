@@ -9,3 +9,7 @@ compatibility_date = "2026-12-01"
 binding = "DB"
 database_name = "colette-classement"
 database_id = "9bce4ea1-e024-4276-9a33-bc93f2f712b2"
+
+# effacement des empreintes d'IP
+[triggers]
+crons = ["*/15 * * * *"]
