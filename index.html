@@ -13,8 +13,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #2a1a1f; }
-  canvas { position: fixed; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  * { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  input { user-select: text; -webkit-user-select: text; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2a1a1f; touch-action: none; overscroll-behavior: none; }
+  /* #scene reçoit les doigts sur tout l'écran : le canvas laisse des bandes sur les côtés dans Safari couché, juste sous les pouces */
+  #scene { position: fixed; inset: 0; touch-action: none; }
+  canvas { position: fixed; display: block; touch-action: none; }
   #safe { position: fixed; visibility: hidden; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
   #tourne {
     display: none; position: fixed; inset: 0; z-index: 2;
@@ -31,7 +35,7 @@
   @media (orientation: portrait) and (max-width: 900px) { #tourne { display: flex; } }
   /* Écrans en HTML (installation, règles) : texte à taille réelle, défilement si l'écran est petit */
   .ecran {
-    display: none; position: fixed; inset: 0; z-index: 3; overflow-y: auto;
+    display: none; position: fixed; inset: 0; z-index: 3; overflow-y: auto; touch-action: pan-y; overscroll-behavior: none;
     background: #ffb907; color: #2a1a1f; font: 600 1rem/1.4 system-ui, -apple-system, sans-serif;
     padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
     box-sizing: border-box;
@@ -68,7 +72,7 @@
 </style>
 </head>
 <body>
-<canvas id="jeu" role="img" aria-label="Jeu : Colette traverse Metz à la recherche de sa Suze"></canvas>
+<div id="scene"><canvas id="jeu" role="img" aria-label="Jeu : Colette traverse Metz à la recherche de sa Suze"></canvas></div>
 <div id="safe"></div>
 <div id="tourne"><div class="tel"></div>Tourne ton téléphone<br>pour jouer avec Colette</div>
 <div id="installer" class="ecran" role="dialog" aria-labelledby="installer-titre"><div class="page">
@@ -109,7 +113,7 @@
 <div id="ordi"><img src="assets/qr.png" alt="QR code vers le jeu"><div><b>Fait pour le téléphone.</b><br>Scanne pour jouer, puis installe-le comme une app.<br><br>Ici : ← → pour marcher, espace pour sauter.</div></div>
 <a id="infos" href="confidentialite.html">Confidentialité · <span id="version"></span></a>
 <!-- numéro à monter avec le cache de sw.js : sinon le navigateur peut garder un ancien générateur ; c'est aussi la version affichée sur l'écran titre -->
-<script src="gen.js?v=11"></script>
+<script src="gen.js?v=12"></script>
 <script>
 'use strict';
 const G = globalThis.SCBGen;
@@ -119,11 +123,11 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 // ---------- Écran : hauteur logique 720, largeur 1280 à 1600 selon le téléphone ----------
 const H = 720, W_MIN = 1280, W_MAX = 1600;
-let W = W_MIN, ech = 1, offX = 0, offY = 0, SAFE_L = 0, SAFE_R = 0;
+let W = W_MIN, ech = 1, offX = 0, offY = 0, SAFE_L = 0, SAFE_R = 0, vueL = 0, vueH = 0;
 const canvas = document.getElementById('jeu');
 const ctx = canvas.getContext('2d');
 function redimensionner() {
-  const vw = innerWidth, vh = innerHeight;
+  const vw = vueL = innerWidth, vh = vueH = innerHeight;
   W = Math.round(Math.min(W_MAX, Math.max(W_MIN, H * vw / vh)));
   ech = Math.min(vw / W, vh / H);
   // au-delà de 2, l'iPhone calcule 50 % de pixels en plus pour un gain invisible sur du pixel art
@@ -678,6 +682,7 @@ function demarrer(p) {
 function dire(texte, duree = 2.2) { jeu.bulle = { texte, t: duree }; }
 
 // ---------- Entrées : tactile multipoint (comme João à Porto) et clavier ----------
+const scene = $('scene');
 const clavier = { gauche: false, droite: false, saut: false };
 const pointeurs = new Map();
 let sautAppui = false;
@@ -690,7 +695,7 @@ function zone(p) {
   return 'saut';
 }
 const dans = (p, b) => Math.hypot(p.x - b.x, p.y - b.y) <= b.r + 12;
-canvas.addEventListener('pointerdown', e => {
+scene.addEventListener('pointerdown', e => {
   e.preventDefault(); audio();
   const p = versJeu(e), ui = UI();
   if (dans(p, ui.son)) { muet = !muet; STOCK.ecrire('scb-muet', muet); return; }
@@ -703,15 +708,28 @@ canvas.addEventListener('pointerdown', e => {
   if (etat !== 'jeu') return;
   const z = zone(p); pointeurs.set(e.pointerId, z);
   if (z === 'saut') sautAppui = true;
-  canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+  try { scene.setPointerCapture(e.pointerId); } catch (x) { /* doigt déjà levé */ }
 });
-canvas.addEventListener('pointermove', e => {
+scene.addEventListener('pointermove', e => {
   if (!pointeurs.has(e.pointerId)) return;
   const z = zone(versJeu(e)), avant = pointeurs.get(e.pointerId);
   if (avant !== 'saut' && z !== 'saut') pointeurs.set(e.pointerId, z);
 });
-const lacher = e => pointeurs.delete(e.pointerId);
-canvas.addEventListener('pointerup', lacher); canvas.addEventListener('pointercancel', lacher);
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) scene.addEventListener(n, e => pointeurs.delete(e.pointerId));
+function toutLacher() { pointeurs.clear(); clavier.gauche = clavier.droite = clavier.saut = false; sautAppui = false; }
+
+// Écran figé : Safari peut ignorer user-scalable=no, et un zoom ne s'annule pas en JS, il faut l'empêcher.
+// Les écrans HTML gardent leurs boutons, leur champ et leur défilement à un doigt.
+const fige = (n, f) => document.addEventListener(n, f, { passive: false });
+const dansEl = (e, s) => e.target.closest && e.target.closest(s);
+fige('touchstart', e => { if (e.cancelable && !dansEl(e, '.ecran, #infos')) e.preventDefault(); });
+fige('touchmove', e => {
+  const z = e.touches.length === 1 && dansEl(e, '.ecran');
+  if (e.cancelable && !(z && z.scrollHeight > z.clientHeight + 1) && !dansEl(e, 'input')) e.preventDefault();
+});
+for (const n of ['gesturestart', 'gesturechange', 'dblclick', 'selectstart', 'dragstart', 'contextmenu']) fige(n, e => { if (!dansEl(e, 'input')) e.preventDefault(); });
+// touchstart bloqué = plus de click : sur iPhone, c'est la levée du doigt qui autorise le son
+addEventListener('touchend', () => audio(), true);
 addEventListener('keydown', e => {
   // écran HTML ouvert : le clavier sert à ses boutons, pas au jeu derrière
   if (document.querySelector('.ecran.ouvert')) return;
@@ -737,7 +755,8 @@ addEventListener('keyup', e => {
   else if (e.key === 'ArrowRight') clavier.droite = false;
   else if (e.key === 'ArrowUp' || e.key === ' ') clavier.saut = false;
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && etat === 'jeu') etat = 'pause'; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { toutLacher(); if (etat === 'jeu') etat = 'pause'; } });
+addEventListener('blur', toutLacher); addEventListener('pagehide', toutLacher);
 function commandes() {
   let g = clavier.gauche, d = clavier.droite, s = clavier.saut;
   for (const z of pointeurs.values()) { if (z === 'gauche') g = true; else if (z === 'droite') d = true; else s = true; }
@@ -1159,10 +1178,14 @@ function ecranFin() {
   if (jeu.fin > 1.2 && Math.floor(jeu.fin * 2) % 2 === 0) texteContour(action, W / 2 + 120, 480, 32, IVOIRE, 8);
 }
 
-let dernier = performance.now(), reste = 0;
+let dernier = performance.now(), reste = 0, etatVu = etat;
 const PAS = 1 / 120;
 function boucle(now) {
   const dt = Math.min(0.1, (now - dernier) / 1000); dernier = now;
+  // iOS annonce parfois une taille provisoire pendant la rotation, sans second « resize »
+  if ((innerWidth !== vueL || innerHeight !== vueH) && !(window.visualViewport && visualViewport.scale !== 1)) redimensionner();
+  // pause, fin de partie, retour au titre : aucune touche ne reste enfoncée
+  if (etat !== etatVu) { if (etat !== 'jeu') toutLacher(); etatVu = etat; }
   majOrdi();
   if (etat === 'titre') ecranTitre(dt);
   else {
